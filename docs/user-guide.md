@@ -520,7 +520,7 @@ print(result.path, result.method, result.cipher)
 
 | Message                                                       | What to do                                                      |
 | ------------------------------------------------------------- | --------------------------------------------------------------- |
-| `… needs the X extra, see Installation in README.md`          | install the extra (see [Installation](../README.md#installation)) |
+| `… needs the X extra, see Installation in README.md`          | install the extra (see [Installation](installation.md#optional-extras)) |
 | `Couldn't reveal anything. …`                                 | check the password and `-e`, and for Research mode the method, cipher and parameters. The carrier may also have been re-compressed, converted or edited |
 | `Payload is N bytes, this carrier can hide at most M`         | use a larger carrier, a higher-capacity method or a smaller payload |
 | `… is too small to hide a file with …`                        | use a larger carrier or a higher-capacity method                |

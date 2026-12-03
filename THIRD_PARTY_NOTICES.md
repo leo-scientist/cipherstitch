@@ -7,11 +7,11 @@ installs.
 
 ## Bundled with the app
 
-| Asset               | Where                                               | Copyright                           | Licence                                       |
-| ------------------- | --------------------------------------------------- | ----------------------------------- | --------------------------------------------- |
-| Inter font          | `src/cipherstitch/gui/resources/fonts/`             | 2016 The Inter Project Authors      | SIL Open Font License 1.1, in `OFL-inter.txt` |
-| Phosphor icons      | `src/cipherstitch/gui/resources/icons/`             | 2023 Phosphor Icons                 | MIT, in `LICENSE-phosphor.txt`                |
-| EFF's Long Wordlist | `src/cipherstitch/resources/eff_large_wordlist.txt` | 2016 Electronic Frontier Foundation | CC BY 4.0, in `LICENSE-eff-wordlist.txt`      |
+| Asset                                       | Where                                               | Copyright                           | Licence                                       |
+| ------------------------------------------- | --------------------------------------------------- | ----------------------------------- | --------------------------------------------- |
+| [Inter](https://rsms.me/inter/) font        | `src/cipherstitch/gui/resources/fonts/`             | 2016 The Inter Project Authors      | SIL Open Font License 1.1, in `OFL-inter.txt` |
+| [Phosphor](https://phosphoricons.com) icons | `src/cipherstitch/gui/resources/icons/`             | 2023 Phosphor Icons                 | MIT, in `LICENSE-phosphor.txt`                |
+| EFF's Long Wordlist                         | `src/cipherstitch/resources/eff_large_wordlist.txt` | 2016 Electronic Frontier Foundation | CC BY 4.0, in `LICENSE-eff-wordlist.txt`      |
 
 ## The Independent JPEG Group's software
 

@@ -117,6 +117,11 @@ under `[tool.uv]`), so a version published this week can't be pinned yet.
 Platform limits: jpeglib has no Linux aarch64 wheel, and pikepdf's macOS arm64 wheels need
 macOS 15 or later.
 
+## App icon
+
+The app icon is in `src/cipherstitch/gui/resources/app-icon/` (16 to 512 px), and
+`assets/icon/` holds the `.icns`, `.ico`, SVG and 1024 px sources for app bundles.
+
 ## Commits
 
 One logical change per commit, with the message `<type>: <description>`, where the type is
