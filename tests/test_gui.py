@@ -58,6 +58,7 @@ from cipherstitch.gui.widgets.drop_overlay import DropZone
 from cipherstitch.gui.widgets.parameter_editor import CUSTOM
 from cipherstitch.gui.widgets.parameter_rows import EXPERIMENTAL, ParamRow
 from cipherstitch.gui.widgets.parameters import CLEAR, LOAD, format_warning
+from cipherstitch.gui.widgets.password import SUGGESTION_TIP
 from cipherstitch.gui.widgets.picker import popover_position
 from cipherstitch.gui.widgets.toggle import ToggleSwitch
 from cipherstitch.gui.widgets.warning_list import WarningList
@@ -2002,7 +2003,9 @@ def test_standard_warns_of_a_weak_password_at_once_and_research_once_typed(
     _fill_hide(window, make_image(size=(320, 240)), secret_file, "")
 
     assert message.isVisibleTo(hide)
-    assert _texts(message) == [standard.weak_password(3, is_research=False)]
+    assert _texts(message) == [
+        standard.weak_password(standard.MIN_PASSWORD_STRENGTH, is_research=False)
+    ]
 
     _type_password(hide, STRONG)
 
@@ -2016,13 +2019,36 @@ def test_standard_warns_of_a_weak_password_at_once_and_research_once_typed(
 
     _type_password(hide, "weak")
 
-    assert _texts(message) == [standard.weak_password(3, is_research=True)]
+    assert _texts(message) == [
+        standard.weak_password(standard.RESEARCH_MIN_PASSWORD_STRENGTH, is_research=True)
+    ]
     assert not hide.footer.primary.isEnabled()
 
     hide.set_settings(Settings.of({"crypto.minpw": 0}))
 
     assert not message.isVisibleTo(hide)
     assert hide.footer.primary.isEnabled()
+
+
+def test_hovering_the_password_minimum_explains_the_mode(window: MainWindow) -> None:
+    field = window.hide_page.password
+    reason = standard.password_minimum(standard.MIN_PASSWORD_STRENGTH, is_research=False)
+    tooltips = {
+        widget.toolTip()
+        for widget in (field.min_strength_message, *field._segments, field.strength_label)
+    }
+
+    assert tooltips == {f"{reason} {SUGGESTION_TIP}"}
+
+    window.research_switch.click()
+    reason = standard.password_minimum(standard.RESEARCH_MIN_PASSWORD_STRENGTH, is_research=True)
+
+    assert field.min_strength_message.toolTip() == f"{reason} {SUGGESTION_TIP}"
+    assert field.strength_label.toolTip() == f"{reason} {SUGGESTION_TIP}"
+
+    window.hide_page.set_settings(Settings.of({"crypto.minpw": 0}))
+
+    assert field.strength_label.toolTip() == ""
 
 
 def _texts(widget: QWidget) -> list[str]:

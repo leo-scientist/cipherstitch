@@ -18,6 +18,7 @@ SUGGEST = "Suggest a passphrase"
 SUGGESTION_NOTE = (
     "Write this passphrase down or keep it in a password manager. It can't be recovered."
 )
+SUGGESTION_TIP = "The dice button suggests a passphrase that qualifies."
 
 
 class PasswordEdit(QLineEdit):
@@ -115,12 +116,20 @@ class PasswordField(QWidget):
         """The repeat input has text that differs from the password."""
         return bool(self.repeat_edit.text()) and not self.is_confirmed()
 
-    def set_min_strength(self, strength: int, message: str, *, warns_when_empty: bool) -> None:
+    def set_min_strength(
+        self, strength: int, message: str, reason: str, *, warns_when_empty: bool
+    ) -> None:
         """Require ``strength`` (0 requires nothing), shown with ``message`` while unmet:
-        from the start, or once something is typed."""
+        from the start, or once something is typed. ``reason``, with how to get such a
+        password, is the tooltip of the message and the meter."""
         self._min_strength = strength
         self._warns_when_empty = warns_when_empty
         self._min_strength_text.setText(message)
+        tooltip = f"{reason} {SUGGESTION_TIP}" if reason else ""
+
+        for widget in (self.min_strength_message, *self._segments, self.strength_label):
+            widget.setToolTip(tooltip)
+
         self._show_strength(self.text())
 
     def set_kdf_name(self, name: str) -> None:

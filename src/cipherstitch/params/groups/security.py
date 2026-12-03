@@ -94,14 +94,15 @@ CRYPTO = Group(
         Param(
             "minpw",
             "Minimum password strength",
-            "MIN_PASSWORD_STRENGTH · zxcvbn, first 72 characters",
+            "RESEARCH_MIN_PASSWORD_STRENGTH · zxcvbn, first 72 characters",
             T.ENUM,
-            standard.MIN_PASSWORD_STRENGTH,
+            standard.RESEARCH_MIN_PASSWORD_STRENGTH,
             A,
             options=(
                 experimental(0, "No minimum"),
                 *(Option(score, STRENGTH_LABELS[score]) for score in (2, 3, 4)),
             ),
+            note="Standard mode always requires Very strong. Research starts a step lower.",
         ),
     ),
     scope=Scope(encryption=Encryption.ON),

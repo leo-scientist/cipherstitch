@@ -20,6 +20,7 @@ from cipherstitch.errors import (
     NoHiddenDataError,
     NotAvailableError,
     UnsupportedFormatError,
+    WeakPasswordError,
 )
 from cipherstitch.methods.lsb import ImageChannel
 from cipherstitch.params.settings import Settings
@@ -378,13 +379,45 @@ def test_estimate_measures_the_excess_against_the_advised_size(make_image: Image
     assert research.excess == 0
 
 
-def test_standard_hide_needs_a_strong_password(make_image: ImageFactory, tmp_path: Path) -> None:
+def test_standard_hide_needs_a_very_strong_password(
+    make_image: ImageFactory, tmp_path: Path
+) -> None:
     weak = replace(OPTIONS, password="password")  # noqa: S106
 
-    with pytest.raises(CipherStitchError, match=r"^Standard mode needs a strong password"):
+    with pytest.raises(CipherStitchError, match=r"^Standard mode needs a very strong password"):
         service.hide(make_image(), FILE, tmp_path / "out.png", weak)
 
     assert not (tmp_path / "out.png").exists()
+
+
+def test_a_strong_password_is_enough_for_research_only(
+    make_image: ImageFactory, tmp_path: Path
+) -> None:
+    """``harbour lanterns`` is strong, but not very strong."""
+    output = tmp_path / "out.png"
+    standard_hide = replace(OPTIONS, password="harbour lanterns")  # noqa: S106
+
+    with pytest.raises(WeakPasswordError, match=r"^Standard mode needs a very strong password"):
+        service.hide(make_image(), FILE, output, standard_hide)
+
+    assert not output.exists()
+
+    service.hide(make_image(), FILE, output, replace(standard_hide, is_research=True))
+
+    assert output.exists()
+
+
+def test_each_mode_explains_its_password_minimum() -> None:
+    assert standard.password_minimum(standard.MIN_PASSWORD_STRENGTH, is_research=False) == (
+        "Standard mode requires a very strong password, one zxcvbn estimates would take at "
+        "least 10¹⁰ guesses. Anyone who has the file can try passwords offline for years. "
+        "Research mode sets its own minimum."
+    )
+    assert standard.password_minimum(standard.RESEARCH_MIN_PASSWORD_STRENGTH, is_research=True) == (
+        "The Research parameters require a strong password, one zxcvbn estimates would take at "
+        "least 10⁸ guesses. The Minimum password strength parameter (crypto.minpw) sets it."
+    )
+    assert standard.password_minimum(0, is_research=True) == ""
 
 
 @pytest.mark.parametrize(("minimum", "is_refused"), [(None, True), (4, True), (2, False)])
@@ -475,7 +508,7 @@ def test_hide_file_is_standard_unless_asked(make_image: ImageFactory, tmp_path: 
     secret.write_bytes(FILE.data)
     cover = make_image(size=(320, 240))
 
-    with pytest.raises(CipherStitchError, match=r"^Standard mode needs a strong password"):
+    with pytest.raises(CipherStitchError, match=r"^Standard mode needs a very strong password"):
         service.hide_file(cover, secret, tmp_path / "out.png")
 
     with pytest.raises(CipherStitchError, match=r"^The Research parameters need a strong"):

@@ -9,6 +9,10 @@ class CapacityError(CipherStitchError):
     """The payload does not fit into the carrier."""
 
 
+class WeakPasswordError(CipherStitchError):
+    """The password is weaker than the mode requires."""
+
+
 class NoHiddenDataError(CipherStitchError):
     """No hidden data was found, or the password is wrong (deliberately indistinguishable).
 

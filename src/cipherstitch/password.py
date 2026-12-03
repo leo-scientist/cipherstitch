@@ -8,6 +8,8 @@ import unicodedata
 from zxcvbn import zxcvbn
 
 STRENGTH_LABELS = ("No password", "Weak", "Fair", "Strong", "Very strong")
+# The fewest guesses zxcvbn estimates for each strength a mode can require.
+STRENGTH_GUESSES = {2: "10⁶", 3: "10⁸", 4: "10¹⁰"}
 _MAX_LENGTH = 72  # zxcvbn refuses longer passwords; the characters after only add strength
 # Han ideographs, kana, Hangul syllables and Thai, often written without spaces between words.
 # zxcvbn rates their letters as it rates random characters, about three to a common word, and

@@ -169,8 +169,8 @@ The app's strength meter uses [zxcvbn](https://github.com/dwolfhub/zxcvbn-python
 estimates how many guesses an attacker who tries common passwords, words, names, dates
 and patterns first would need. "Fair" starts at 10⁶ guesses, "Strong" at 10⁸ and
 "Very strong" at 10¹⁰. [Standard mode](user-guide.md#standard-and-research-mode)
-requires "Strong", and so does Research mode unless its `crypto.minpw` parameter is
-lowered.
+requires "Very strong". Research mode requires "Strong" unless its `crypto.minpw` parameter
+says otherwise.
 
 zxcvbn has English dictionaries only. CipherStitch therefore counts each word in another
 script, such as Ukrainian or any other Cyrillic, as one of the thousand or so most common

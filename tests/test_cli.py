@@ -411,7 +411,11 @@ def test_names_the_console_cannot_encode_are_printed_escaped(
     assert printed.startswith("Hidden \\u0437\\u0432\\u0456\\u0442.txt in ")
 
 
-@pytest.mark.parametrize("research", [[], ["--research", "-e"]], ids=["standard", "research"])
+@pytest.mark.parametrize(
+    ("research", "minimum"),
+    [([], "a very strong password. Try"), (["--research", "-e"], "a strong password. Try")],
+    ids=["standard", "research"],
+)
 def test_hide_refuses_a_weak_password(
     make_image: ImageFactory,
     secret_file: Path,
@@ -419,6 +423,7 @@ def test_hide_refuses_a_weak_password(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     research: list[str],
+    minimum: str,
 ) -> None:
     """Research mode's minimum is a parameter, strong by default."""
     _answer_getpass(monkeypatch, "pw", "pw")
@@ -426,7 +431,11 @@ def test_hide_refuses_a_weak_password(
     args = ["hide", str(cover), str(secret_file), "-o", str(tmp_path / "s.png"), *research]
 
     assert cli.main(args) == 1
-    assert "a strong password. Try" in capsys.readouterr().err
+
+    error = capsys.readouterr().err
+
+    assert minimum in error
+    assert error.endswith("hint: ciphst passphrase suggests a passphrase that qualifies\n")
     assert not (tmp_path / "s.png").exists()
 
 

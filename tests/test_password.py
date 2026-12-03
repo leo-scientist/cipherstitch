@@ -2,8 +2,7 @@ import unicodedata
 
 import pytest
 
-from cipherstitch.password import password_strength
-from cipherstitch.standard import MIN_PASSWORD_STRENGTH
+from cipherstitch.password import STRENGTH_LABELS, password_strength
 
 
 @pytest.mark.parametrize(
@@ -111,7 +110,7 @@ def test_scripts_without_spaces_are_rated_letter_by_letter(password: str, streng
 )
 def test_a_repeat_in_a_script_without_spaces_stays_below_strong(password: str) -> None:
     """Cut into words of a few letters, a repeat once read as different words."""
-    assert password_strength(password) < MIN_PASSWORD_STRENGTH
+    assert password_strength(password) < STRENGTH_LABELS.index("Strong")
 
 
 @pytest.mark.parametrize(

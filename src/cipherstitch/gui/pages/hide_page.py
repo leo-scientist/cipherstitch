@@ -230,12 +230,15 @@ class HidePage(OperationPage):
         self._set_carrier(self.carrier_path)  # the capacity follows the settings
 
     def _require_password_strength(self) -> None:
-        """The strength the mode needs, as the service checks it: Research's default is
-        Standard's too. The meter names the key derivation the mode's settings use."""
+        """The strength the mode needs, as the service checks it, and why on hover. The meter
+        names the key derivation the mode's settings use."""
         options = self.options()
         minimum = options.min_password_strength
         message = standard.weak_password(minimum, is_research=options.is_research)
-        self.password.set_min_strength(minimum, message, warns_when_empty=not options.is_research)
+        reason = standard.password_minimum(minimum, is_research=options.is_research)
+        self.password.set_min_strength(
+            minimum, message, reason, warns_when_empty=not options.is_research
+        )
         self.password.set_kdf_name(service.kdf_name(options.mode_settings))
 
     # — state —

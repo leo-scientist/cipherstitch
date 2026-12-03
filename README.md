@@ -33,7 +33,7 @@ secrets.
   | Audio   | WAV, FLAC (16- or 24-bit)                                     | Audio LSB        |
 
 - **Always encrypted:** a key derived with Argon2id, then AES-256-GCM (default),
-  ChaCha20-Poly1305 or XChaCha20-Poly1305, with a password that zxcvbn rates strong.
+  ChaCha20-Poly1305 or XChaCha20-Poly1305, with a password that zxcvbn rates very strong.
 - **No readable marker:** a payload has no magic bytes or readable header, and its file
   name is encrypted with it. Revealing needs only the password, and "wrong password" looks
   exactly like "nothing hidden".
@@ -131,7 +131,7 @@ later.
 ```bash
 ciphst capacity cover.png                        # bytes a payload may take, in each mode
 ciphst passphrase                                # a random six-word passphrase
-ciphst hide cover.png report.pdf -o cover-2.png  # encrypts, asks for a strong password
+ciphst hide cover.png report.pdf -o cover-2.png  # encrypts, asks for a very strong password
 ciphst reveal cover-2.png -d ./out -e            # -e: ask for the password
 ciphst-gui                                       # the desktop app
 ```

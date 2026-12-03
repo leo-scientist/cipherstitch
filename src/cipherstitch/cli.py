@@ -18,6 +18,7 @@ from cipherstitch.errors import (
     NoHiddenDataError,
     NotAvailableError,
     UnsupportedFormatError,
+    WeakPasswordError,
 )
 from cipherstitch.extension_loader import Failure, LoadedCipher, LoadedMethod
 from cipherstitch.params import profile, registry
@@ -512,7 +513,7 @@ def _add_hide_arguments(hide: argparse.ArgumentParser) -> None:
         "payloads up to the capacity. Its default parameters still refuse lossy covers for LSB "
         "and audio below 16 bits. The output may be easier to detect, so it is not for real "
         "secrets. Without it, Standard mode allows only recommended methods, ciphers and "
-        "covers, payloads up to the advised size and a strong password",
+        "covers, payloads up to the advised size and a very strong password",
     )
     hide.add_argument(
         "--profile",
@@ -545,6 +546,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         if isinstance(exc, _ResearchAllowsError):
             print(f"hint: Research mode allows this. Add {exc.flags}", file=sys.stderr)
+
+        if isinstance(exc, WeakPasswordError):
+            print("hint: ciphst passphrase suggests a passphrase that qualifies", file=sys.stderr)
 
         if isinstance(exc, ExtensionError) and exc.__cause__ is not None:
             traceback.print_exception(exc.__cause__, file=sys.stderr)  # for the extension's author

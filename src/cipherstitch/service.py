@@ -28,6 +28,7 @@ from cipherstitch.errors import (
     NoHiddenDataError,
     NotAvailableError,
     UnsupportedFormatError,
+    WeakPasswordError,
 )
 from cipherstitch.media import description, image, jpeg, precover
 from cipherstitch.methods import Embedded, Embedding, Opener, Tuning
@@ -86,7 +87,10 @@ class HideOptions:
     @property
     def min_password_strength(self) -> int:
         """The zxcvbn score an encrypting hide needs: Standard's, or ``crypto.minpw``."""
-        return int(self.mode_settings["crypto.minpw"])
+        if not self.is_research:
+            return standard.MIN_PASSWORD_STRENGTH
+
+        return int(self.settings["crypto.minpw"])
 
 
 @dataclass(frozen=True, slots=True)
@@ -539,7 +543,7 @@ def hide_file(
     research: bool = False,
 ) -> None:
     """Hide a file in a carrier, encrypted and scattered where possible. The method is the
-    carrier type's first one that fits. Standard mode needs a strong ``password``. With
+    carrier type's first one that fits. Standard mode needs a very strong ``password``. With
     ``research``, a file hidden without a password is plain, and a password must still be
     strong: Research's default ``crypto.minpw`` (lower it through :func:`hide_options`)."""
     carrier, secret, output = Path(carrier_path), Path(secret_path), Path(output_path)
@@ -641,14 +645,15 @@ def _required(space: Capacity, name: str, size: int, cipher_id: CipherKey) -> in
 
 
 def _check_password(options: HideOptions) -> None:
-    """Standard mode needs a strong password, Research mode the strength its settings set."""
+    """Standard mode needs a very strong password, Research mode the strength its settings
+    set."""
     if not options.is_encrypted:
         return
 
     minimum = options.min_password_strength
 
     if password_strength(options.password or "") < minimum:
-        raise CipherStitchError(standard.weak_password(minimum, is_research=options.is_research))
+        raise WeakPasswordError(standard.weak_password(minimum, is_research=options.is_research))
 
 
 def _check_advised_limit(

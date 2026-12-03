@@ -12,6 +12,13 @@ yet go under *Unreleased*.
 - Passphrase suggestions: the dice button in the app's password field and
   `ciphst passphrase` draw six words from EFF's Long Wordlist, about 77 bits.
 
+### Changed
+
+- Standard mode requires a very strong password, one zxcvbn estimates would take at least
+  10¹⁰ guesses (it was strong, 10⁸). Hovering over the app's password note or strength meter
+  explains the minimum. Research mode still requires a strong password unless `crypto.minpw`
+  says otherwise.
+
 ## [0.1.0] - 2026-11-09
 
 The first release.

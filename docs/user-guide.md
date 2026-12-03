@@ -240,7 +240,8 @@ this file*.
 **Research mode.** The app starts in [Standard mode](#standard-and-research-mode): the
 Carrier, Method and Encryption fields list only what it offers, the capacity bar marks
 the advised size as the limit, and Hide stays disabled until the payload and the password
-meet the rules. A note under the password says from the start that it must be strong.
+meet the rules. A note under the password says from the start that it must be very strong.
+Hovering over the note or the strength meter explains why.
 
 The *Research mode* switch at the top right, on both pages, lists every carrier type,
 method and cipher. The password note then shows only once a password is typed. The window
@@ -264,7 +265,9 @@ Standard's values back.
 - Each parameter shows its kind, the constant it sets, what changing it does and, where
   there is one, a measured result. *Format* means revealing needs the same value.
   *Embedder* affects hiding only. *Guidance* is a rule, not part of the file.
-- A row's reset button, or *Reset group*, puts Standard's values back. The menu at the top
+- A row's reset button, or *Reset group*, puts Standard's values back. The one exception
+  is the password minimum, `crypto.minpw`, which goes back to Research's Strong, a step
+  below Standard's Very strong. The menu at the top
   offers presets: *Standard values*, *Fast STC (h = 4)* and *P-0 · no side information*,
   and the last eight profiles you loaded or exported since the app started, each where the
   listed groups have
@@ -341,11 +344,13 @@ find a payload, only less often.
     accepts a RAW, PNG or TIFF that it compresses itself, except a JPEG-compressed TIFF.
 - **No more than the advised size,** the one the Detection row gives for the carrier (see
   [Staying inconspicuous](security.md#staying-inconspicuous)).
-- **A strong password:** "Strong" or better on the app's strength meter, which
-  [estimates](security.md#choosing-a-password) at least 10⁸ guesses. Common passwords
-  with a digit and a symbol added, such as `Password1!`, stay "Weak". So does
-  `пароль123`, because the meter counts each word in another script, such as Ukrainian,
-  as a common English word. A few uncommon words pass.
+- **A very strong password:** "Very strong" on the app's strength meter, which
+  [estimates](security.md#choosing-a-password) at least 10¹⁰ guesses. Anyone who has the
+  file can try passwords offline for years. Common passwords with a digit and a symbol
+  added, such as `Password1!`, stay "Weak". So does `пароль123`, because the meter counts
+  each word in another script, such as Ukrainian, as a common English word. Four or more
+  uncommon words pass, and so does a passphrase from the dice button or
+  `ciphst passphrase`.
 
 The format rules are read from the file's header. Finding flat colour or digital silence
 decodes the whole carrier, once per version of the file.
@@ -358,11 +363,11 @@ methods work. Its output may be easier to detect, so it is not for real secrets.
   built-in ones and tagged *Experimental*. Standard mode never loads them, and its reveal
   never tries them, so a file hidden with one reveals only in Research mode, naming its
   method and cipher, and only while the extension is there.
-- Its cover rules and password minimum are parameters that start at Standard's:
-  `limg.lossy` (JPEG, WebP, greyscale and palette covers for image LSB, off), `laud.depth`
-  (the lowest audio depth, 16 bits) and `crypto.minpw` (Strong, checked only when
-  encrypting). A nearly all-flat cover and a JPEG-compressed TIFF for DCT are only
-  warnings in Research mode.
+- Its cover rules and password minimum are parameters. The cover rules start at
+  Standard's: `limg.lossy` (JPEG, WebP, greyscale and palette covers for image LSB, off)
+  and `laud.depth` (the lowest audio depth, 16 bits). `crypto.minpw` starts at Strong, a
+  step below Standard's Very strong, and is checked only when encrypting. A nearly all-flat
+  cover and a JPEG-compressed TIFF for DCT are only warnings in Research mode.
 - The parameters are not stored in the file. Some of them change the stored format, and a
   payload hidden with them reveals only with the same values.
 
@@ -439,7 +444,8 @@ revealed = reveal_file("cover-2.png", Path("out"), password=password)
 Paths may be strings or `pathlib.Path` objects.
 
 - `hide_file(carrier_path, secret_path, output_path, password=None, *, research=False)`
-  hides in Standard mode, which encrypts with AES-256-GCM and needs a strong password.
+  hides in Standard mode, which encrypts with AES-256-GCM and needs a very strong
+  password.
   With `research=True`, it encrypts when a password is given and stores a masked plain
   frame otherwise (see [Stored format](format.md#unencrypted)). The password must still
   be strong, as Research mode's `crypto.minpw` parameter asks by default. Pass other
@@ -504,7 +510,7 @@ print(result.path, result.method, result.cipher)
 | `Off in Standard mode …`                                      | choose an allowed option or cover, or use Research mode        |
 | `Off in the Research parameters …`                            | choose another cover, or allow it with the `limg.lossy` or `laud.depth` parameter |
 | `Payload is … over the advised … for this carrier`            | use a larger carrier or a smaller payload                       |
-| `Standard mode needs a strong password …`                     | use a few uncommon words or a longer random string              |
+| `Standard mode needs a very strong password …`                | use a few more uncommon words, or a passphrase from `ciphst passphrase` or the dice button |
 | `… already contains zero-width characters`                    | use another text as the carrier                                 |
 | `… uses an unsupported package layout`                        | save the DOCX again from a word processor, or use `--method whitespace` |
 | `… already exists in …`                                       | reveal into another directory, or move the existing file        |

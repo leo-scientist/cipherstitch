@@ -1,8 +1,8 @@
 """Standard mode, the default: only the Recommended carriers, methods and ciphers, covers that
 hiding changes by the hidden bits alone (or, for DCT, compresses once), no larger payload than
-the Detection row advises (``Estimate.limit``) and a strong password
+the Detection row advises (``Estimate.limit``) and a very strong password
 (docs/user-guide.md#standard-and-research-mode). Research mode lifts the rest but keeps the
-image and audio cover rules and the password minimum as settings the user may relax
+image and audio cover rules and a password minimum (strong) as settings the user may relax
 (``limg.lossy``, ``laud.depth``, ``crypto.minpw``). The service enforces these rules; the app
 mirrors them."""
 
@@ -14,10 +14,11 @@ from cipherstitch.catalog import CarrierKind, CipherId, CipherKey, MethodId, Met
 from cipherstitch.container import Candidate, UnitOrder
 from cipherstitch.errors import CipherStitchError
 from cipherstitch.media import audio, image
-from cipherstitch.password import STRENGTH_LABELS
+from cipherstitch.password import STRENGTH_GUESSES, STRENGTH_LABELS
 from cipherstitch.sizes import format_size
 
-MIN_PASSWORD_STRENGTH = 3
+MIN_PASSWORD_STRENGTH = 4
+RESEARCH_MIN_PASSWORD_STRENGTH = 3  # crypto.minpw's default
 MIN_AUDIO_DEPTH = 16
 OFF = "Off in Standard mode"
 RESEARCH_OFF = "Off in the Research parameters"
@@ -134,6 +135,27 @@ def weak_password(minimum: int, *, is_research: bool) -> str:
     strength = STRENGTH_LABELS[minimum].lower()
 
     return f"{needs} a {strength} password. Try a few uncommon words or a longer random string"
+
+
+def password_minimum(minimum: int, *, is_research: bool) -> str:
+    """Why a password must be ``minimum`` (a zxcvbn score) or stronger, for the app's tooltip
+    over the password's warning and meter. Empty when there is no minimum."""
+    if not minimum:
+        return ""
+
+    strength = STRENGTH_LABELS[minimum].lower()
+    guesses = f"one zxcvbn estimates would take at least {STRENGTH_GUESSES[minimum]} guesses"
+
+    if is_research:
+        return (
+            f"The Research parameters require a {strength} password, {guesses}. The Minimum "
+            "password strength parameter (crypto.minpw) sets it."
+        )
+
+    return (
+        f"Standard mode requires a {strength} password, {guesses}. Anyone who has the file "
+        "can try passwords offline for years. Research mode sets its own minimum."
+    )
 
 
 def carrier_formats(kind: CarrierKind) -> tuple[str, ...]:
