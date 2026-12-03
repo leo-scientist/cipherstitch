@@ -5,9 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from cipherstitch import cli, passphrase, service
+from cipherstitch import cli, keyfiles, passphrase, service
 from cipherstitch.catalog import CipherId, MethodId
 from cipherstitch.errors import NoHiddenDataError
+from cipherstitch.service import ResearchReveal
 
 from .conftest import ImageFactory
 
@@ -514,6 +515,20 @@ def test_encrypt_overrides_a_profile_without_encryption(
     assert cli.main(["reveal", embedded, "-d", str(tmp_path / "out"), "-e"]) == 0
 
 
+def test_a_keyfile_overrides_a_profile_without_encryption(
+    make_image: ImageFactory, secret_file: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plain = _profile(tmp_path / "plain.csprofile", method="lsb", cipher="none")
+    keyfile, embedded = tmp_path / "key.bin", str(tmp_path / "embedded.png")
+    keyfiles.create(keyfile)
+    _answer_getpass(monkeypatch, STRONG, STRONG, STRONG)
+    hide = ["hide", str(make_image()), str(secret_file), "-o", embedded, "--profile", str(plain)]
+    reveal = ["reveal", embedded, "-d", str(tmp_path / "out"), "--keyfile", str(keyfile)]
+
+    assert cli.main([*hide, "--keyfile", str(keyfile)]) == 0  # the default cipher
+    assert cli.main(reveal) == 0
+
+
 def test_unknown_profile_parameters_are_left_out_of_a_hide_and_refused_by_a_reveal(
     make_image: ImageFactory,
     secret_file: Path,
@@ -720,3 +735,105 @@ def test_passphrase_prints_a_new_passphrase(capsys: pytest.CaptureFixture[str]) 
     assert first.err == second.err == ""
     assert first.out != second.out
     assert len(first.out.removesuffix("\n").split(" ")) == passphrase.WORD_COUNT
+
+
+def test_hide_and_reveal_with_a_keyfile(
+    make_image: ImageFactory,
+    secret_file: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    keyfile, embedded, out_dir = tmp_path / "key.bin", tmp_path / "s.png", tmp_path / "out"
+
+    assert cli.main(["keyfile", str(keyfile)]) == 0
+    assert len(keyfile.read_bytes()) == keyfiles.NEW_SIZE
+    assert capsys.readouterr().out.startswith(f"Made the keyfile {keyfile}.")
+
+    _answer_getpass(monkeypatch, STRONG, STRONG, STRONG, STRONG)
+    cover = make_image(size=(320, 240))
+    hide = ["hide", str(cover), str(secret_file), "-o", str(embedded), "--keyfile", str(keyfile)]
+
+    assert cli.main(hide) == 0
+    assert cli.main(["reveal", str(embedded), "-d", str(out_dir), "-e"]) == 1
+    assert cli.main(["reveal", str(embedded), "-d", str(out_dir), "--keyfile", str(keyfile)]) == 0
+    assert (out_dir / secret_file.name).read_bytes() == secret_file.read_bytes()
+
+
+def test_a_research_hide_with_a_keyfile_encrypts(
+    make_image: ImageFactory, secret_file: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keyfile, embedded = tmp_path / "key.bin", tmp_path / "s.png"
+    keyfiles.create(keyfile)
+    _answer_getpass(monkeypatch, STRONG, STRONG)
+    args = ["hide", str(make_image()), str(secret_file), "-o", str(embedded), "--research"]
+
+    assert cli.main([*args, "--keyfile", str(keyfile)]) == 0
+
+    research = ResearchReveal(MethodId.LSB, CipherId.AES_GCM)
+    revealed = service.reveal(
+        embedded, tmp_path / "out", STRONG, research=research, keyfile=keyfile
+    )
+
+    assert revealed.cipher == CipherId.AES_GCM
+
+
+def test_a_bad_keyfile_is_refused_before_the_password_is_asked_for(
+    make_image: ImageFactory,
+    secret_file: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    short = tmp_path / "short.bin"
+    short.write_bytes(b"k")
+    monkeypatch.setattr("getpass.getpass", _never_asked)
+    cover = str(make_image(size=(320, 240)))
+
+    assert (
+        cli.main(
+            [
+                "hide",
+                cover,
+                str(secret_file),
+                "-o",
+                str(tmp_path / "s.png"),
+                "--keyfile",
+                str(short),
+            ]
+        )
+        == 1
+    )
+    assert cli.main(["reveal", cover, "--keyfile", str(short)]) == 1
+    assert capsys.readouterr().err.count("error: Keyfile short.bin is too short") == 2
+
+
+def test_a_keyfile_needs_a_cipher(
+    make_image: ImageFactory,
+    secret_file: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    keyfile = tmp_path / "key.bin"
+    keyfiles.create(keyfile)
+    monkeypatch.setattr("getpass.getpass", _never_asked)
+    cover = str(make_image())
+    plain = ["--research", "--cipher", "none", "--keyfile", str(keyfile)]
+
+    assert cli.main(["hide", cover, str(secret_file), "-o", str(tmp_path / "s.png"), *plain]) == 1
+    assert cli.main(["reveal", cover, "--method", "lsb", *plain]) == 1
+    assert capsys.readouterr().err.count("error: --keyfile needs a cipher other than none") == 2
+
+
+def test_keyfile_never_replaces_a_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    existing = tmp_path / "notes.txt"
+    existing.write_text("keep me")
+
+    assert cli.main(["keyfile", str(existing)]) == 1
+    assert capsys.readouterr().err == "error: notes.txt already exists\n"
+    assert existing.read_text() == "keep me"
+
+
+def _never_asked(_prompt: str) -> str:
+    raise AssertionError("the password was asked for")

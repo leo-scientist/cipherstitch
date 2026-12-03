@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
 )
 from pytestqt.qtbot import QtBot
 
-from cipherstitch import catalog, kdf, passphrase, payload, service, standard
+from cipherstitch import catalog, kdf, keyfiles, passphrase, payload, service, standard
 from cipherstitch.catalog import CarrierKind, CipherId, MethodId, MethodKey
 from cipherstitch.errors import (
     CipherStitchError,
@@ -53,8 +53,10 @@ from cipherstitch.gui.pages.reveal_page import (
     UNENCRYPTED_WARNING,
     RevealPage,
 )
+from cipherstitch.gui.widgets import keyfile as keyfile_widget
 from cipherstitch.gui.widgets.common import free_path
 from cipherstitch.gui.widgets.drop_overlay import DropZone
+from cipherstitch.gui.widgets.keyfile import NEW_KEYFILE, NO_KEYFILE, KeyfileField
 from cipherstitch.gui.widgets.parameter_editor import CUSTOM
 from cipherstitch.gui.widgets.parameter_rows import EXPERIMENTAL, ParamRow
 from cipherstitch.gui.widgets.parameters import CLEAR, LOAD, format_warning
@@ -1559,9 +1561,11 @@ def test_the_payload_chip_works_by_keyboard(
 
 def test_icon_only_buttons_say_what_they_do(window: MainWindow) -> None:
     buttons = [b for b in window.findChildren(QPushButton) if b.property("variant") == "icon"]
+    suggest = window.hide_page.password.suggest_action
 
-    assert len(buttons) == 2
+    assert len(buttons) == 5  # both folders, the Hide keyfile's new and clear, the Reveal's clear
     assert all(b.toolTip() and b.accessibleName() == b.toolTip() for b in buttons)
+    assert suggest.text() == suggest.toolTip() == "Suggest a passphrase"
 
     for edit in (window.hide_page.password.line_edit, window.reveal_page.password):
         assert edit.visibility_toggle.text() == edit.visibility_toggle.toolTip() == "Show password"
@@ -1619,6 +1623,115 @@ def test_a_suggested_passphrase_fills_both_inputs_and_shows(window: MainWindow) 
     field.line_edit.setText(f"{suggestion}!")
 
     assert field.suggestion_note.isHidden()
+
+
+def _choose_keyfile(monkeypatch: pytest.MonkeyPatch, field: KeyfileField, path: Path) -> None:
+    monkeypatch.setattr(keyfile_widget, "open_file_name", lambda *_args: str(path))
+    field.chip.change_requested.emit()
+
+
+@pytest.mark.usefixtures("research")
+def test_a_keyfile_hides_and_reveals(
+    window: MainWindow,
+    qtbot: QtBot,
+    make_image: ImageFactory,
+    secret_file: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    key = tmp_path / "key.bin"
+    keyfiles.create(key)
+    hide = window.hide_page
+    _fill_hide(window, make_image(), secret_file, STRONG)
+    _choose_keyfile(monkeypatch, hide.keyfile, key)
+
+    assert hide.options().keyfile == key
+
+    hide.footer.primary.click()
+    qtbot.waitUntil(lambda: hide.footer.status_text.text().startswith("Saved to"))
+    window.mode.set_value("reveal")
+    reveal = window.reveal_page
+    reveal.set_carrier_file(tmp_path / "embedded.png")
+    reveal.password.setText(STRONG)
+    reveal.footer.primary.click()
+    qtbot.waitUntil(lambda: reveal.error.isVisibleTo(reveal))
+
+    assert reveal.error.messages() == (f"{payload.NOT_FOUND_MESSAGE}.",)
+
+    _choose_keyfile(monkeypatch, reveal.keyfile, key)
+
+    assert not reveal.error.isVisibleTo(reveal)
+
+    reveal.footer.primary.click()
+    qtbot.waitUntil(lambda: reveal.result_card.isVisibleTo(reveal))
+
+    assert (tmp_path / "out" / secret_file.name).read_bytes() == secret_file.read_bytes()
+
+
+def test_new_keyfile_never_replaces_a_file_and_clear_drops_the_keyfile(
+    window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    field = window.hide_page.keyfile
+    path = tmp_path / "new.bin"
+    monkeypatch.setattr(keyfile_widget, "save_file_name", lambda *_args: (str(path), ""))
+    new = next(b for b in field.findChildren(QPushButton) if b.accessibleName() == NEW_KEYFILE)
+    new.click()
+
+    assert len(path.read_bytes()) == keyfiles.NEW_SIZE
+    assert field.path() == path
+    assert field.chip.title.text() == "new.bin"
+    assert field.chip.meta.text() == "32 B"
+    assert field.problem.isHidden()
+    assert not field.clear_button.isHidden()
+
+    field.clear_button.click()
+
+    assert field.path() is None
+    assert field.chip.title.text() == NO_KEYFILE
+    assert field.clear_button.isHidden()
+
+    new.click()
+
+    assert field.path() is None
+    assert field.problem.text() == "new.bin already exists"
+    assert not field.problem.isHidden()
+
+
+def test_a_file_that_cant_be_a_keyfile_is_refused_as_it_is_chosen(
+    window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    short = tmp_path / "short.bin"
+    short.write_bytes(b"k")
+    field = window.hide_page.keyfile
+    _choose_keyfile(monkeypatch, field, short)
+
+    assert field.path() is None
+    assert field.problem.text().startswith("Keyfile short.bin is too short")
+
+
+@pytest.mark.usefixtures("research")
+def test_the_keyfile_rows_follow_encryption(
+    window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = tmp_path / "key.bin"
+    keyfiles.create(key)
+    hide, reveal = window.hide_page, window.reveal_page
+    _choose_keyfile(monkeypatch, hide.keyfile, key)
+
+    assert not hide.keyfile.isHidden()
+
+    hide.cipher.set_cipher(CipherId.NONE)
+
+    assert hide.keyfile.isHidden()
+    assert hide.options().keyfile is None
+
+    _choose(reveal, cipher=CipherId.NONE)
+
+    assert not reveal.keyfile.isEnabled()
+
+    _choose(reveal, cipher=CipherId.AES_GCM)
+
+    assert reveal.keyfile.isEnabled()
 
 
 def test_failed_reveal_shows_the_install_hint_of_the_error(window: MainWindow) -> None:

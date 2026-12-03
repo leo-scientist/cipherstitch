@@ -1,4 +1,4 @@
-"""Command-line interface: ``ciphst hide|reveal|capacity|extensions|passphrase``."""
+"""Command-line interface: ``ciphst hide|reveal|capacity|extensions|passphrase|keyfile``."""
 
 import argparse
 import getpass
@@ -62,11 +62,14 @@ def _prompt_new_password() -> str:
 
 
 def _cipher(args: argparse.Namespace) -> CipherKey:
-    if args.cipher is None:
-        return catalog.DEFAULT_CIPHER if args.encrypt or not args.research else CipherId.NONE
+    """``--encrypt`` and ``--keyfile`` encrypt in Research mode too."""
+    encrypting = "--encrypt" if args.encrypt else "--keyfile" if args.keyfile else None
 
-    if args.encrypt and args.cipher == CipherId.NONE:
-        raise CipherStitchError("--encrypt needs a cipher other than none")
+    if args.cipher is None:
+        return catalog.DEFAULT_CIPHER if encrypting or not args.research else CipherId.NONE
+
+    if encrypting and args.cipher == CipherId.NONE:
+        raise CipherStitchError(f"{encrypting} needs a cipher other than none")
 
     cipher: CipherKey = args.cipher
 
@@ -127,8 +130,9 @@ def _with_profile(
         if (warning := profile.unknown_warning(loaded)) is not None:
             print(f"warning: {warning}", file=sys.stderr)
 
-    # -e asks to encrypt: a profile's "none" gives way to the default cipher.
-    wants_encryption = not is_reveal and args.encrypt and loaded.cipher == CipherId.NONE
+    # -e and --keyfile ask to encrypt: a profile's "none" gives way to the default cipher.
+    asks = not is_reveal and (args.encrypt or args.keyfile is not None)
+    wants_encryption = asks and loaded.cipher == CipherId.NONE
     cipher = args.cipher or (None if wants_encryption else loaded.cipher)
     chosen = {"method": args.method or loaded.method, "cipher": cipher}
 
@@ -181,8 +185,12 @@ def _hide(args: argparse.Namespace) -> None:
     for risk in service.detection_risks(options, args.image, estimate):
         print(f"warning: {risk}", file=sys.stderr)
 
+    if args.keyfile is not None:
+        service.check_keyfile(args.keyfile)  # before the password is typed twice
+
     if options.is_encrypted:
-        options = replace(options, password=_prompt_new_password())
+        password = _prompt_new_password()
+        options = replace(options, password=password, keyfile=args.keyfile)
     else:
         print(
             "warning: without --encrypt anyone who finds the payload can read it", file=sys.stderr
@@ -207,10 +215,22 @@ def _reveal(args: argparse.Namespace) -> None:
     _warn_about_failures(args)
     args, settings = _with_profile(args, is_reveal=True)
     research = _research_reveal(args, settings)
-    is_encrypted = args.encrypted or (research is not None and research.cipher != CipherId.NONE)
+    is_plain = research is not None and research.cipher == CipherId.NONE
+    is_encrypted = (
+        args.encrypted or args.keyfile is not None or (research is not None and not is_plain)
+    )
     output_dir = _output_dir(args)
+
+    if args.keyfile is not None:
+        if is_plain:
+            raise CipherStitchError("--keyfile needs a cipher other than none")
+
+        service.check_keyfile(args.keyfile)  # before the password is typed
+
     password = _prompt_password() if is_encrypted else None
-    result = service.reveal(args.image, output_dir, password, research=research)
+    result = service.reveal(
+        args.image, output_dir, password, research=research, keyfile=args.keyfile
+    )
 
     if password and result.cipher == CipherId.NONE:
         print(
@@ -246,7 +266,7 @@ def _reveal_hint(args: argparse.Namespace) -> str:
 
     research = "Reveal with --research and the same --method and --cipher"
 
-    if not args.encrypted:
+    if not args.encrypted and args.keyfile is None:
         return f"encrypted? Add -e to type the password. Hidden in Research mode? {research}"
 
     return f"hidden in Research mode? {research}"
@@ -318,6 +338,14 @@ def _method_name(found: service.ModeCapacity) -> str:
 
 def _passphrase(_args: argparse.Namespace) -> None:
     print(service.new_passphrase())
+
+
+def _keyfile(args: argparse.Namespace) -> None:
+    service.new_keyfile(args.path)
+    print(
+        f"Made the keyfile {args.path}. Keep a copy apart from your carriers. Files hidden with "
+        "it can't be revealed without it, or after it changes"
+    )
 
 
 def _extensions(_args: argparse.Namespace) -> int:
@@ -423,6 +451,11 @@ def _build_parser() -> argparse.ArgumentParser:
         "prompts for the password",
     )
     reveal.add_argument(
+        "--keyfile",
+        type=Path,
+        help="the keyfile used to hide, if any (asks for the password, as -e does)",
+    )
+    reveal.add_argument(
         "--profile",
         type=Path,
         help=f"a {profile.SUFFIX} file with the Research parameters used to hide, and the "
@@ -462,6 +495,14 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     passphrase.set_defaults(handler=_passphrase)
 
+    keyfile = commands.add_parser(
+        "keyfile",
+        help="make a new keyfile of 32 random bytes, to use with --keyfile. It never replaces "
+        "a file. Keep a copy: nothing hidden with it can be revealed without it",
+    )
+    keyfile.add_argument("path", type=Path, help="where to save the keyfile")
+    keyfile.set_defaults(handler=_keyfile)
+
     return parser
 
 
@@ -489,6 +530,12 @@ def _add_hide_arguments(hide: argparse.ArgumentParser) -> None:
         help=f"with --research, encrypt with a password "
         f"({catalog.cipher(catalog.DEFAULT_CIPHER).name} unless --cipher picks another), so "
         "nothing in the carrier can be read without it. Standard mode always encrypts",
+    )
+    hide.add_argument(
+        "--keyfile",
+        type=Path,
+        help="a keyfile that joins the password (ciphst keyfile makes one). Encrypts, as -e "
+        "does, and revealing then needs the same file, unchanged",
     )
     hide.add_argument(
         "--carrier",

@@ -7,13 +7,14 @@ the same files.
 ## Command line
 
 ```text
-ciphst hide CARRIER FILE -o OUTPUT [--research] [-e] [--carrier KIND] [--method METHOD]
-            [--cipher CIPHER] [--profile PROFILE]
-ciphst reveal CARRIER [-d DIR] [-e] [--research --method METHOD --cipher CIPHER]
-              [--profile PROFILE]
+ciphst hide CARRIER FILE -o OUTPUT [--research] [-e] [--keyfile KEYFILE] [--carrier KIND]
+            [--method METHOD] [--cipher CIPHER] [--profile PROFILE]
+ciphst reveal CARRIER [-d DIR] [-e] [--keyfile KEYFILE]
+              [--research --method METHOD --cipher CIPHER] [--profile PROFILE]
 ciphst capacity CARRIER [--research]
 ciphst extensions
 ciphst passphrase
+ciphst keyfile PATH
 ciphst --version
 ```
 
@@ -27,6 +28,7 @@ Hides `FILE` in `CARRIER` and saves the result to `OUTPUT`, in
 | `-o`, `--output`       | where to save the result (required), replacing any existing file        |
 | `--research`           | [Research mode](#standard-and-research-mode): every carrier type, method and cipher |
 | `-e`, `--encrypt`      | with `--research`, ask for a password and encrypt with AES-256-GCM. Standard mode always does |
+| `--keyfile KEYFILE`    | a [keyfile](security.md#keyfiles) that joins the password. Encrypts, as `-e` does |
 | `--cipher CIPHER`      | the cipher (any cipher but `none` implies `--encrypt`)                  |
 | `--method METHOD`      | the embedding method                                                    |
 | `--carrier KIND`       | `image`, `audio`, `document` or `text`, checked against the extension   |
@@ -84,6 +86,7 @@ Extracts the hidden file from `CARRIER` into a directory, under its original nam
 | -------------------- | -------------------------------------------------------- |
 | `-d`, `--output-dir` | where to save the file (default: the current directory)  |
 | `-e`, `--encrypted`  | ask for the password used to hide                        |
+| `--keyfile KEYFILE`  | the keyfile used to hide, if any. Asks for the password, as `-e` does |
 | `--research`         | try only `--method` and `--cipher`, which it needs        |
 | `--method METHOD`    | with `--research`, the method used to hide               |
 | `--cipher CIPHER`    | with `--research`, the cipher used to hide. Any but `none` asks for the password |
@@ -158,6 +161,18 @@ variance_costs: An example cost function: image LSB by the local variance.
 A Research hide or reveal prints one `warning: extension x couldn't load: …` line for each
 extension that failed, then goes on without it.
 
+### `keyfile`
+
+Makes a new [keyfile](security.md#keyfiles) at `PATH`: 32 random bytes that only you can
+read. It never replaces a file. Hide and reveal with `--keyfile PATH`. Keep a copy apart from
+your carriers, since nothing hidden with the keyfile can be revealed without it, and keep it
+unchanged.
+
+```text
+$ ciphst keyfile /Volumes/USB/key.bin
+Made the keyfile /Volumes/USB/key.bin. Keep a copy apart from your carriers. Files hidden with it can't be revealed without it, or after it changes
+```
+
 ### `passphrase`
 
 Prints a random passphrase to use as a password: six words drawn from EFF's
@@ -198,6 +213,8 @@ Start it with `ciphst-gui` (needs the `gui` extra).
    password to confirm it. The dice button in the password field suggests a passphrase of
    six random words and shows it. Write it down or keep it in a password manager: it can't
    be recovered.
+   **Keyfile:** optional. Click it to choose a file, or make a new one with the plus button.
+   Revealing then needs the same file (see [Keyfiles](security.md#keyfiles)).
 5. **Save to:** by default the cover's own name in your Pictures, Music or Documents
    folder, with `-2`, `-3` and so on when that name is taken. The format next to it is the
    cover's own when the method can write it. Image LSB and LSB replacement can also write
@@ -223,7 +240,8 @@ large or the passwords do not match.
 
 1. **File:** choose a file produced by Hide.
 2. **Password:** leave it empty if the file was hidden without encryption.
-3. **Save to:** your Downloads folder by default.
+3. **Keyfile:** the keyfile used for hiding, if one was.
+4. **Save to:** your Downloads folder by default.
 
 Reveal tries every method and cipher the file type can hold, at Standard's values, except
 the Experimental methods. When nothing is revealed, the error is the same whatever the

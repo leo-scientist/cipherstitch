@@ -131,6 +131,7 @@ later.
 ```bash
 ciphst capacity cover.png                        # bytes a payload may take, in each mode
 ciphst passphrase                                # a random six-word passphrase
+ciphst keyfile /Volumes/USB/key.bin              # optional: hide and reveal with --keyfile
 ciphst hide cover.png report.pdf -o cover-2.png  # encrypts, asks for a very strong password
 ciphst reveal cover-2.png -d ./out -e            # -e: ask for the password
 ciphst-gui                                       # the desktop app

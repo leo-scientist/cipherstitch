@@ -190,8 +190,9 @@ guessing the password gets an attacker nowhere, however weak the password is. No
 the carrier shows that a keyfile was used, and revealing without it says only "Couldn't
 reveal anything".
 
-- **Use a new keyfile.** CipherStitch can make one with 32 random bytes. A photo or a
-  document works too, but anyone who can guess which file it is gets the same key.
+- **Use a new keyfile.** `ciphst keyfile` and the plus button in the app make one with 32
+  random bytes. A photo or a document works too, but anyone who can guess which file it is
+  gets the same key.
 - **Keep it unchanged and keep a copy.** Re-saving, editing or losing the keyfile loses
   the hidden file for good, as a forgotten password does.
 - **Keep it apart from the carrier.** A keyfile on the same device helps little if the

@@ -13,9 +13,10 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QWidget
 from pytestqt.qtbot import QtBot
 
-from cipherstitch import payload
+from cipherstitch import keyfiles, payload
 from cipherstitch.catalog import MethodId
 from cipherstitch.gui.main_window import MainWindow
+from cipherstitch.gui.widgets import keyfile as keyfile_widget
 from cipherstitch.gui.widgets.common import plain_tooltip
 from cipherstitch.gui.widgets.result_card import ResultCard
 
@@ -68,6 +69,23 @@ def test_file_names_show_as_written_on_both_pages(
 
     assert reveal.carrier_chip.title.text() == unreadable.name
     assert hide.footer.status_text.text().startswith(f"Can't read {unreadable.name}")
+    assert _rich_labels(window) == []
+
+
+def test_keyfile_names_and_problems_show_as_written(
+    window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = tmp_path / f"{MARKUP}key.bin"
+    keyfiles.create(key)
+    short = tmp_path / f"{MARKUP}short.bin"
+    short.write_bytes(b"k")
+
+    for field, chosen in ((window.hide_page.keyfile, key), (window.reveal_page.keyfile, short)):
+        monkeypatch.setattr(keyfile_widget, "open_file_name", lambda *_args, path=chosen: str(path))
+        field.chip.change_requested.emit()
+
+    assert window.hide_page.keyfile.chip.title.text() == key.name
+    assert window.reveal_page.keyfile.problem.text().startswith(f"Keyfile {short.name} is")
     assert _rich_labels(window) == []
 
 

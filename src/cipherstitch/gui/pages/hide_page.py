@@ -4,7 +4,6 @@ destination."""
 import functools
 from pathlib import Path
 
-from PySide6.QtCore import QStandardPaths
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
@@ -39,11 +38,14 @@ from cipherstitch.gui.widgets.common import (
     icon_button,
     icon_label,
     label,
+    media_folder,
     output_formats,
     row,
+    show_formats,
     usual_suffix,
 )
 from cipherstitch.gui.widgets.file_chip import FileChip
+from cipherstitch.gui.widgets.keyfile import KeyfileField
 from cipherstitch.gui.widgets.method_picker import MethodField
 from cipherstitch.gui.widgets.parameter_editor import ParameterScope
 from cipherstitch.gui.widgets.parameters import ParametersRow
@@ -61,12 +63,6 @@ TEXT_PAYLOAD_NAME = "message.txt"
 _PAYLOAD_FILE = "file"
 _PAYLOAD_TEXT = "text"
 _TEXT_MIN_HEIGHT = 90
-_SAVE_LOCATIONS = {
-    CarrierKind.IMAGE: QStandardPaths.StandardLocation.PicturesLocation,
-    CarrierKind.AUDIO: QStandardPaths.StandardLocation.MusicLocation,
-    CarrierKind.DOCUMENT: QStandardPaths.StandardLocation.DocumentsLocation,
-    CarrierKind.TEXT: QStandardPaths.StandardLocation.DocumentsLocation,
-}
 
 
 class HidePage(OperationPage):
@@ -126,6 +122,8 @@ class HidePage(OperationPage):
 
         self.password = PasswordField()
         self.password_label = self.form.add_row("Password", self.password)
+        self.keyfile = KeyfileField(can_create=True)
+        self.keyfile_label = self.form.add_row("Keyfile", self.keyfile)
         self.no_encryption_warning = row(
             icon_label("warning-circle", theme.ACCENT_300, 15),
             label("Without encryption anyone who finds the payload can read it.", "warning"),
@@ -159,6 +157,7 @@ class HidePage(OperationPage):
         self.cipher.cipher_changed.connect(self._refresh)
         self.password.line_edit.textChanged.connect(self._refresh)
         self.password.repeat_edit.textChanged.connect(self._refresh)
+        self.keyfile.changed.connect(self._refresh)
         self.password.line_edit.returnPressed.connect(self.trigger_action)
         self.password.repeat_edit.returnPressed.connect(self.trigger_action)
         self.footer.show_in_folder_requested.connect(self._show_output)
@@ -244,7 +243,8 @@ class HidePage(OperationPage):
     # — state —
 
     def options(self) -> service.HideOptions:
-        password = self.password.text() if self.cipher.cipher().id != CipherId.NONE else None
+        is_encrypted = self.cipher.cipher().id != CipherId.NONE
+        password = self.password.text() if is_encrypted else None
 
         return service.HideOptions(
             carrier=CarrierKind(self.carrier_kind.value()),
@@ -253,6 +253,7 @@ class HidePage(OperationPage):
             password=password or None,
             is_research=self._is_research,
             settings=self._settings,
+            keyfile=self.keyfile.path() if is_encrypted else None,
         )
 
     def _payload(self) -> tuple[str, int] | None:
@@ -334,7 +335,7 @@ class HidePage(OperationPage):
         current = None if self._output is None else self._output.suffix.lower()
         own = None if self.carrier_path is None else self.carrier_path.suffix.lower()
         suffix = next((s for s in (current, own) if s in suffixes), suffixes[0])  # .tif or .tiff
-        self._show_output_formats(formats, chosen)
+        show_formats(self.output_format, formats, chosen)
 
         if self._custom_output is not None:
             if self._output is not None and current != suffix:
@@ -349,18 +350,7 @@ class HidePage(OperationPage):
             return
 
         kind = CarrierKind(self.carrier_kind.value())
-        folder = QStandardPaths.writableLocation(_SAVE_LOCATIONS[kind])
-        self._set_output(free_path(Path(folder), self.carrier_path.stem, suffix))
-
-    def _show_output_formats(self, formats: OutputFormats, chosen: str) -> None:
-        """A choice when the method can write several formats, else the one it writes."""
-        self.output_format.clear()
-
-        for usual in formats:
-            self.output_format.addItem(format_name(usual), usual)
-
-        self.output_format.setCurrentIndex(list(formats).index(chosen))
-        self.output_format.setEnabled(len(formats) > 1)
+        self._set_output(free_path(media_folder(kind), self.carrier_path.stem, suffix))
 
     def _on_output_format(self, index: int) -> None:
         self._chosen_format = self.output_format.itemData(index)
@@ -532,6 +522,7 @@ class HidePage(OperationPage):
         payload_path = self.payload_path if self.payload_kind.value() == _PAYLOAD_FILE else None
         reason = (
             unreadable_file(payload_path)  # gone since it was chosen
+            or unreadable_file(options.keyfile)
             or service.unavailable_reason(options, self.carrier_path)
             or self._unusable_reason(self.carrier_path, options.method)
         )
@@ -550,7 +541,12 @@ class HidePage(OperationPage):
 
     def _show_encryption_rows(self, *, is_encrypted: bool) -> None:
         """The password rows with encryption, the warning row without it."""
-        password_row: tuple[QWidget, ...] = (self.password_label, self.password)
+        password_row: tuple[QWidget, ...] = (
+            self.password_label,
+            self.password,
+            self.keyfile_label,
+            self.keyfile,
+        )
         warning_row: tuple[QWidget, ...] = (self.warning_label, self.no_encryption_warning)
 
         for widget in password_row:

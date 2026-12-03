@@ -598,6 +598,12 @@ def _check_password(options: HideOptions) -> None:
         raise WeakPasswordError(standard.weak_password(minimum, is_research=options.is_research))
 
 
+def check_keyfile(path: Path) -> None:
+    """Raises why ``path`` can't be a keyfile: a front end checks it as it is chosen, or before
+    asking for the password."""
+    keyfiles.read_key(path)
+
+
 def _keyfile_key(keyfile: Path | None, *, is_encrypted: bool, has_password: bool) -> bytes | None:
     """The keyfile's key, read before any work. A keyfile only adds to a password."""
     if keyfile is None:

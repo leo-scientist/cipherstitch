@@ -15,6 +15,7 @@ from cipherstitch.gui.file_dialogs import existing_folder, open_file_name
 from cipherstitch.gui.pages.base import OperationPage, error_message, show_in_folder, unreadable
 from cipherstitch.gui.widgets.common import CARRIER_ICONS, column, display_path, icon_button
 from cipherstitch.gui.widgets.file_chip import FileChip
+from cipherstitch.gui.widgets.keyfile import KeyfileField
 from cipherstitch.gui.widgets.parameter_editor import ParameterScope
 from cipherstitch.gui.widgets.parameters import ParametersRow
 from cipherstitch.gui.widgets.password import PasswordEdit
@@ -125,6 +126,9 @@ class RevealPage(OperationPage):
         self.hint = _note("flask")  # the flask means Research mode, as everywhere
         password = column(self.password, self.error, self.password_hint, self.hint, spacing=6)
         self.form.add_row("Password", password)
+        self.keyfile = KeyfileField(can_create=False)
+        self.keyfile.changed.connect(self._clear_error)
+        self.form.add_row("Keyfile", self.keyfile)
 
         downloads = QStandardPaths.writableLocation(
             QStandardPaths.StandardLocation.DownloadLocation
@@ -281,6 +285,7 @@ class RevealPage(OperationPage):
         """A plain frame takes no password, and the cipher decides the parameter groups."""
         is_plain = self._is_research and self._cipher() == CipherId.NONE
         self.password.setEnabled(not is_plain)
+        self.keyfile.setEnabled(not is_plain)
         self._show_parameters()
 
     def _show_parameters(self) -> None:
@@ -339,13 +344,16 @@ class RevealPage(OperationPage):
 
         output_dir = self._output_dir
         password = self.password.text() or None
+        keyfile = self.keyfile.path() if self.keyfile.isEnabled() else None
         research = self.research_reveal() if self._is_research else None
         self._failure_hints = _hints(password, research)
         self._was_password_typed = password is not None
         self._clear_error()
         self._show_result_card(visible=False)
         self._run(
-            lambda report: service.reveal(carrier_path, output_dir, password, report, research)
+            lambda report: service.reveal(
+                carrier_path, output_dir, password, report, research, keyfile
+            )
         )
 
     def _on_succeeded(self, result: object) -> None:

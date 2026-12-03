@@ -5,8 +5,9 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from PySide6 import QtGui
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QStandardPaths, Qt
 from PySide6.QtWidgets import (
+    QComboBox,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -36,6 +37,12 @@ CARRIER_ICONS = {
     CarrierKind.DOCUMENT: "file-text",
     CarrierKind.TEXT: "text-aa",
 }
+_SAVE_LOCATIONS = {
+    CarrierKind.IMAGE: QStandardPaths.StandardLocation.PicturesLocation,
+    CarrierKind.AUDIO: QStandardPaths.StandardLocation.MusicLocation,
+    CarrierKind.DOCUMENT: QStandardPaths.StandardLocation.DocumentsLocation,
+    CarrierKind.TEXT: QStandardPaths.StandardLocation.DocumentsLocation,
+}
 _CAMERA_RAW = "Camera RAW"  # one name for every camera's own RAW suffix
 _USUAL_SUFFIXES = {".tif": ".tiff", ".jpeg": ".jpg"}
 OutputFormats = dict[str, tuple[str, ...]]  # each format's usual suffix: all its suffixes
@@ -60,6 +67,22 @@ def output_formats(suffixes: Iterable[str]) -> OutputFormats:
         formats[usual] = (*formats.get(usual, ()), suffix)
 
     return formats
+
+
+def show_formats(combo: QComboBox, formats: OutputFormats, chosen: str) -> None:
+    """A choice when there are several formats, else the one there is."""
+    combo.clear()
+
+    for usual in formats:
+        combo.addItem(format_name(usual), usual)
+
+    combo.setCurrentIndex(list(formats).index(chosen))
+    combo.setEnabled(len(formats) > 1)
+
+
+def media_folder(kind: CarrierKind) -> Path:
+    """The user's folder for carriers of ``kind``: Pictures, Music or Documents."""
+    return Path(QStandardPaths.writableLocation(_SAVE_LOCATIONS[kind]))
 
 
 def free_path(directory: Path, stem: str, suffix: str) -> Path:
