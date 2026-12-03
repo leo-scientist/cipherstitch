@@ -7,6 +7,8 @@ yet go under *Unreleased*.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-03
+
 ### Added
 
 - Passphrase suggestions: the dice button in the app's password field and
@@ -48,5 +50,6 @@ The first release.
   CipherStitch's own output, with the protocol and results in `benchmarks/detectability/`
   and a summary in `docs/detectability.md`.
 
-[Unreleased]: https://github.com/leo-scientist/cipherstitch/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/leo-scientist/cipherstitch/releases/tag/v0.1.0
+[Unreleased]: https://github.com/leo-scientist/cipherstitch/compare/0.2.0...HEAD
+[0.2.0]: https://github.com/leo-scientist/cipherstitch/compare/0.1.0...0.2.0
+[0.1.0]: https://github.com/leo-scientist/cipherstitch/releases/tag/0.1.0
