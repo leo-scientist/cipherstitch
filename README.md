@@ -130,6 +130,7 @@ later.
 
 ```bash
 ciphst capacity cover.png                        # bytes a payload may take, in each mode
+ciphst passphrase                                # a random six-word passphrase
 ciphst hide cover.png report.pdf -o cover-2.png  # encrypts, asks for a strong password
 ciphst reveal cover-2.png -d ./out -e            # -e: ask for the password
 ciphst-gui                                       # the desktop app
@@ -260,8 +261,9 @@ independently.
 This software is based in part on the work of the Independent JPEG Group: the JPEG
 compression in `src/cipherstitch/media/precover.py` is a translation of its integer
 arithmetic. Bundled assets: [Inter](https://rsms.me/inter/) (SIL OFL 1.1) and
-[Phosphor icons](https://phosphoricons.com) (MIT). Their licenses are next to the files in
-`src/cipherstitch/gui/resources/`. [Third-party notices](THIRD_PARTY_NOTICES.md) has the
+[Phosphor icons](https://phosphoricons.com) (MIT), with their licenses next to the files in
+`src/cipherstitch/gui/resources/`, and EFF's [Long Wordlist](https://www.eff.org/dice)
+(CC BY 4.0), with its license next to it in `src/cipherstitch/resources/`. [Third-party notices](THIRD_PARTY_NOTICES.md) has the
 full terms, the dataset of the detectability study and the licenses of the dependencies.
 The app icon is in `src/cipherstitch/gui/resources/app-icon/` (16–512 px), and
 `assets/icon/` holds the `.icns`, `.ico`, SVG and 1024 px sources for app bundles.

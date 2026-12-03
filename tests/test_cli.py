@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from cipherstitch import cli, service
+from cipherstitch import cli, passphrase, service
 from cipherstitch.catalog import CipherId, MethodId
 from cipherstitch.errors import NoHiddenDataError
 
@@ -699,3 +699,15 @@ def test_the_help_describes_the_command_for_its_user(capsys: pytest.CaptureFixtu
 
     assert "Hide a file inside an image, a recording, a document or a text file" in help_text
     assert "``" not in help_text
+
+
+def test_passphrase_prints_a_new_passphrase(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["passphrase"]) == 0
+    first = capsys.readouterr()
+
+    assert cli.main(["passphrase"]) == 0
+    second = capsys.readouterr()
+
+    assert first.err == second.err == ""
+    assert first.out != second.out
+    assert len(first.out.removesuffix("\n").split(" ")) == passphrase.WORD_COUNT

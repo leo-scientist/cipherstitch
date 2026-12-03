@@ -1,0 +1,9 @@
+eff_large_wordlist.txt is EFF's Long Wordlist, by the Electronic Frontier Foundation,
+included unmodified.
+
+Source: https://www.eff.org/files/2016/07/18/eff_large_wordlist.txt
+About the list: https://www.eff.org/deeplinks/2016/07/new-wordlists-random-passphrases
+
+EFF distributes the original material on its website under the Creative Commons
+Attribution 4.0 International License (https://www.eff.org/copyright):
+https://creativecommons.org/licenses/by/4.0/

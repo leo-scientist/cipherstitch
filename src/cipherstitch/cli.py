@@ -1,4 +1,4 @@
-"""Command-line interface: ``ciphst hide|reveal|capacity|extensions``."""
+"""Command-line interface: ``ciphst hide|reveal|capacity|extensions|passphrase``."""
 
 import argparse
 import getpass
@@ -315,6 +315,10 @@ def _method_name(found: service.ModeCapacity) -> str:
     return catalog.method(found.method).name
 
 
+def _passphrase(_args: argparse.Namespace) -> None:
+    print(service.new_passphrase())
+
+
 def _extensions(_args: argparse.Namespace) -> int:
     """What loaded on stdout, what failed on stderr with its traceback: 1 if anything did."""
     loaded = service.loaded_extensions()
@@ -449,6 +453,13 @@ def _build_parser() -> argparse.ArgumentParser:
         "that couldn't load (exit status 1 if any)",
     )
     extensions.set_defaults(handler=_extensions)
+
+    passphrase = commands.add_parser(
+        "passphrase",
+        help="print a random passphrase of words from EFF's Long Wordlist, to use as a "
+        "password. Nothing keeps it: write it down or keep it in a password manager",
+    )
+    passphrase.set_defaults(handler=_passphrase)
 
     return parser
 

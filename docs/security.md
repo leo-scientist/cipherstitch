@@ -157,7 +157,13 @@ The exact constructions are in [Stored format](format.md#ciphers).
 ### Choosing a password
 
 Every guess costs an attacker one Argon2id run, but that does not make a short password
-safe. Use a long passphrase of uncommon words.
+safe. A carrier can stay public for years, and anyone who has it can guess passwords offline
+for as long as they like. Use a long passphrase of uncommon words.
+
+The app's dice button in the password field and `ciphst passphrase` suggest one: six words
+drawn at random from EFF's [Long Wordlist](https://www.eff.org/dice) of 7776 words. That is
+about 77 bits, over 10²³ possible passphrases. Nothing keeps a suggested passphrase, so write
+it down or keep it in a password manager.
 
 The app's strength meter uses [zxcvbn](https://github.com/dwolfhub/zxcvbn-python). It
 estimates how many guesses an attacker who tries common passwords, words, names, dates

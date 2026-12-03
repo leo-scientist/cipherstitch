@@ -7,6 +7,11 @@ yet go under *Unreleased*.
 
 ## [Unreleased]
 
+### Added
+
+- Passphrase suggestions: the dice button in the app's password field and
+  `ciphst passphrase` draw six words from EFF's Long Wordlist, about 77 bits.
+
 ## [0.1.0] - 2026-11-09
 
 The first release.

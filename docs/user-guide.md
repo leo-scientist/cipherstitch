@@ -13,6 +13,7 @@ ciphst reveal CARRIER [-d DIR] [-e] [--research --method METHOD --cipher CIPHER]
               [--profile PROFILE]
 ciphst capacity CARRIER [--research]
 ciphst extensions
+ciphst passphrase
 ciphst --version
 ```
 
@@ -157,6 +158,18 @@ variance_costs: An example cost function: image LSB by the local variance.
 A Research hide or reveal prints one `warning: extension x couldn't load: …` line for each
 extension that failed, then goes on without it.
 
+### `passphrase`
+
+Prints a random passphrase to use as a password: six words drawn from EFF's
+[Long Wordlist](https://www.eff.org/dice) of 7776 words, about 77 bits (see
+[Choosing a password](security.md#choosing-a-password)). Nothing keeps it, so write it down
+or keep it in a password manager before you hide with it.
+
+```text
+$ ciphst passphrase
+sprinkled overtly anchovy t-shirt quarry unsaid
+```
+
 ### Exit status
 
 | Code | Meaning                                                          |
@@ -182,7 +195,9 @@ Start it with `ciphst-gui` (needs the `gui` extra).
 3. **Payload:** a file, or text typed in place (hidden as `message.txt`). The capacity
    meter shows how much room the payload takes, overhead included.
 4. **Encryption** and **Password:** the strength meter is a rough guide. Repeat the
-   password to confirm it.
+   password to confirm it. The dice button in the password field suggests a passphrase of
+   six random words and shows it. Write it down or keep it in a password manager: it can't
+   be recovered.
 5. **Save to:** by default the cover's own name in your Pictures, Music or Documents
    folder, with `-2`, `-3` and so on when that name is taken. The format next to it is the
    cover's own when the method can write it. Image LSB and LSB replacement can also write

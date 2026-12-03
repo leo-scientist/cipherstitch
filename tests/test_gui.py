@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
 )
 from pytestqt.qtbot import QtBot
 
-from cipherstitch import catalog, kdf, payload, service, standard
+from cipherstitch import catalog, kdf, passphrase, payload, service, standard
 from cipherstitch.catalog import CarrierKind, CipherId, MethodId, MethodKey
 from cipherstitch.errors import (
     CipherStitchError,
@@ -1601,6 +1601,23 @@ def test_password_inputs_can_show_their_text(window: MainWindow) -> None:
         assert edit.visibility_toggle.toolTip() == "Hide password"
         edit.visibility_toggle.trigger()
         assert edit.echoMode() == QLineEdit.EchoMode.Password
+
+
+def test_a_suggested_passphrase_fills_both_inputs_and_shows(window: MainWindow) -> None:
+    field = window.hide_page.password
+
+    field.suggest_action.trigger()
+    suggestion = field.text()
+
+    assert len(suggestion.split(" ")) == passphrase.WORD_COUNT
+    assert field.repeat_edit.text() == suggestion
+    assert field.line_edit.echoMode() == QLineEdit.EchoMode.Normal
+    assert field.strength_label.text().startswith("Very strong")
+    assert not field.suggestion_note.isHidden()
+
+    field.line_edit.setText(f"{suggestion}!")
+
+    assert field.suggestion_note.isHidden()
 
 
 def test_failed_reveal_shows_the_install_hint_of_the_error(window: MainWindow) -> None:

@@ -15,6 +15,7 @@ from cipherstitch import (
     kdf,
     methods,
     offers,
+    passphrase,
     payload,
     risks,
     standard,
@@ -51,6 +52,8 @@ reveal_suffixes = offers.reveal_suffixes
 unavailable_carriers = offers.unavailable_carriers
 unavailable_ciphers = offers.unavailable_ciphers
 unavailable_methods = offers.unavailable_methods
+
+new_passphrase = passphrase.generate
 
 ProgressCallback = Callable[[int, int, str], None]
 """Called as ``(step index, step count, step label)`` before each step, and once more with the
