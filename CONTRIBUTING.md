@@ -111,7 +111,8 @@ vectors pin them: never regenerate a vector to make a test pass.
 `pyproject.toml` pins every dependency to an exact version, and `uv.lock` pins the packages
 they pull in. CI installs with `uv sync --locked`. To update, change the versions in
 `pyproject.toml`, run `uv lock --upgrade`, and commit `uv.lock` with it. Qt (PySide6) stays
-on a long-term support release.
+on a long-term support release. uv skips releases younger than seven days (`exclude-newer`
+under `[tool.uv]`), so a version published this week can't be pinned yet.
 
 Platform limits: jpeglib has no Linux aarch64 wheel, and pikepdf's macOS arm64 wheels need
 macOS 15 or later.

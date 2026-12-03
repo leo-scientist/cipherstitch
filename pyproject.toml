@@ -129,5 +129,9 @@ plugins = ["coverage_conditional_plugin"]
 
 [tool.coverage.coverage_conditional_plugin.rules]  # required by the plugin, even if empty
 
+[tool.uv]
+# Skip releases younger than a week: a compromised version is often pulled within days.
+exclude-newer = "7 days"
+
 [tool.uv.sources]
 cipherstitch = { workspace = true }
