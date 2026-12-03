@@ -213,10 +213,11 @@ def hide[Output](
     on_step: StepCallback = _ignore_step,
     profile: kdf.Profile | None = None,
     is_masked: bool = True,
+    keyfile_key: bytes | None = None,
 ) -> Output:
     """``on_step`` runs before each stage of :func:`hide_steps` and may raise to abort.
     ``profile`` is the KDF's, Standard's if ``None``. ``is_masked`` off (Research) stores a
-    plain frame unmasked."""
+    plain frame unmasked. ``keyfile_key`` joins the password (kdf.master_key)."""
     record = payload.pack_record(file)
 
     if cipher_id == CipherId.NONE:
@@ -231,7 +232,7 @@ def hide[Output](
 
     on_step(Step.DERIVE_KEY)
     salt = kdf.new_salt()
-    master = kdf.master_key(password, salt, profile)
+    master = kdf.master_key(password, salt, profile, keyfile_key)
 
     on_step(Step.ENCRYPT)
     cipher = ciphers.get(cipher_id)
@@ -256,11 +257,13 @@ def reveal(
     profile: kdf.Profile | None = None,
     cipher_id: CipherKey | None = None,
     is_masked: bool = True,
+    keyfile_key: bytes | None = None,
 ) -> Revealed:
     """See docs/format.md#revealing. ``on_step`` runs once before each stage of
     :func:`reveal_steps` and may raise to abort. ``profile`` is the KDF's, Standard's if
     ``None``. ``cipher_id`` limits it to that cipher (or to the plain frame), every installed
-    one if ``None``. ``is_masked`` off (Research) reads plain frames unmasked."""
+    one if ``None``. ``is_masked`` off (Research) reads plain frames unmasked. ``keyfile_key``
+    joins the password (kdf.master_key)."""
     on_step(Step.LOCATE)
 
     if cipher_id in (None, CipherId.NONE):
@@ -273,7 +276,7 @@ def reveal(
         raise NoHiddenDataError(payload.NOT_FOUND_MESSAGE)
 
     tried = ciphers.encrypting() if cipher_id is None else (ciphers.get(cipher_id),)
-    revealed = _reveal_encrypted(groups, password, on_step, profile, tried)
+    revealed = _reveal_encrypted(groups, password, on_step, profile, tried, keyfile_key)
 
     if revealed is None:
         hint = ciphers.missing_hint() if cipher_id is None else None
@@ -306,6 +309,7 @@ def _reveal_encrypted(
     on_step: StepCallback,
     profile: kdf.Profile | None,
     tried: Sequence[Cipher],
+    keyfile_key: bytes | None,
 ) -> Revealed | None:
     """One key derivation per group that has room for a salt."""
     is_first = True
@@ -319,7 +323,7 @@ def _reveal_encrypted(
         if is_first:
             on_step(Step.DERIVE_KEY)
 
-        master = kdf.master_key(password, salt, profile)
+        master = kdf.master_key(password, salt, profile, keyfile_key)
 
         if is_first:
             on_step(Step.DECRYPT)

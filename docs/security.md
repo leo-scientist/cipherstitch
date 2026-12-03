@@ -17,7 +17,7 @@ derived from the password:
   stored bits look random and do not show where the payload ends, unless Research mode
   puts the payload in a public or sequential order. Zero-width characters look random
   too, but their number shows the payload's size. The header names the cipher and the
-  method, so revealing needs only the password.
+  method, so revealing needs only the password, and the keyfile if one was used.
 - **Integrity.** Any change to the sealed blocks fails authentication. A payload changed
   after hiding is reported as "no hidden data" rather than revealed with damage.
 - **No oracle.** "No hidden data" and "wrong password" are the same error, with the same
@@ -181,6 +181,23 @@ random character, about three to a common word, and finds a part typed again in 
 other scripts, the same word typed again counts as a repeat. The meter cannot tell a common
 word from a rare one, so choose rare words yourself. It rates the password in the
 normalized form the key is derived from. Its rating is only an estimate.
+
+### Keyfiles
+
+A keyfile is a second secret next to the password: any file of 32 bytes to 16 MiB whose
+contents join the key (see [Stored format](format.md#keyfiles)). Without the keyfile,
+guessing the password gets an attacker nowhere, however weak the password is. Nothing in
+the carrier shows that a keyfile was used, and revealing without it says only "Couldn't
+reveal anything".
+
+- **Use a new keyfile.** CipherStitch can make one with 32 random bytes. A photo or a
+  document works too, but anyone who can guess which file it is gets the same key.
+- **Keep it unchanged and keep a copy.** Re-saving, editing or losing the keyfile loses
+  the hidden file for good, as a forgotten password does.
+- **Keep it apart from the carrier.** A keyfile on the same device helps little if the
+  device is seized. A USB stick or another machine keeps it out of reach.
+- **The password still counts.** Anyone who has the keyfile is back to guessing the
+  password, so the password rules stay the same.
 
 ## Handling files
 

@@ -11,6 +11,9 @@ yet go under *Unreleased*.
 
 - Passphrase suggestions: the dice button in the app's password field and
   `ciphst passphrase` draw six words from EFF's Long Wordlist, about 77 bits.
+- Keyfiles: a file of 32 bytes to 16 MiB that joins the password in the key, so the hidden
+  file can't be revealed without it. `hide_file` and `reveal_file` take `keyfile=`. Files
+  hidden without a keyfile read as before.
 
 ### Changed
 

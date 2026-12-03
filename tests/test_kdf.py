@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import unicodedata
 
 import pytest
@@ -23,6 +24,9 @@ ALTERNATIVE_MASTER_KEYS = {
     kdf.Function.SCRYPT: "67811e011c0dc9fb9ae3c8d169202bffd68e096d8677a938bcb73d429da62a61",
     kdf.Function.PBKDF2: "131adb4131f8f4bd52f155f677c6cea173f09ea7d628402779d13f1dcffdb13e",
 }
+# master_key("pässwörd", SALT) at 32 KiB and 1 iteration, with test_keyfiles.KEYFILE_KEY.
+KEYFILE_KEY = bytes.fromhex("0c4a21c5acf7104bb09dd701fe127d060fe568c4a1a2b3d4ddf9528db1c4f011")
+KEYFILE_MASTER_KEY = "c2af064119548ff6b244544e5c80d67f3035bcad03a95adcfe7d23c6c73a8adc"
 FUNCTIONS = list(kdf.Function)
 # RFC 7914, sections 11 and 12: the first 32 bytes of their 64-byte outputs, which a 32-byte
 # derivation gives (PBKDF2 makes each 32-byte block on its own, and scrypt ends in PBKDF2).
@@ -110,6 +114,23 @@ def test_the_alternatives_are_frozen() -> None:
     """Changing their costs breaks data hidden with them in Research mode."""
     for function, expected in ALTERNATIVE_MASTER_KEYS.items():
         assert kdf.master_key("pässwörd", SALT, _profile(function)).hex() == expected
+
+
+def test_the_keyfile_mix_is_frozen() -> None:
+    """An HMAC-SHA256 of the derived key, keyed by the keyfile's key. Never change it."""
+    profile = kdf.Profile(32, 1, 1)
+    derived = kdf.master_key("pässwörd", SALT, profile)
+    master = kdf.master_key("pässwörd", SALT, profile, KEYFILE_KEY)
+
+    assert master.hex() == KEYFILE_MASTER_KEY
+    assert master == hmac.new(KEYFILE_KEY, derived, hashlib.sha256).digest()
+
+
+@pytest.mark.parametrize("function", FUNCTIONS)
+def test_a_keyfile_changes_every_functions_key(function: kdf.Function) -> None:
+    profile = _profile(function)
+
+    assert kdf.master_key("pw", SALT, profile, KEYFILE_KEY) != kdf.master_key("pw", SALT, profile)
 
 
 def test_each_function_derives_its_own_key() -> None:

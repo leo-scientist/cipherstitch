@@ -95,9 +95,9 @@ The header, before sealing, is 7 bytes:
 | method id     | 1    | see [Ids](#ids)                        |
 | record length | 4    | length of the record before sealing    |
 
-Nothing here is readable without the password. The salt is random, and the sealed
-blocks look like random bytes. The header names the cipher and the method, so revealing
-needs only the password. One Research setting is the exception: with `frame.order` public
+Nothing here is readable without the password, and the keyfile if one was used. The salt
+is random, and the sealed blocks look like random bytes. The header names the cipher and
+the method, so revealing needs nothing more. One Research setting is the exception: with `frame.order` public
 or sequential, image LSB, DCT and audio LSB store the body's length in the clear (see
 [Trellis channels](#trellis-channels)), which gives away the payload's exact size, though
 not its content.
@@ -165,6 +165,22 @@ memory, iterations and lanes instead of the values above, and `crypto.nfc` off d
 key from the password's UTF-8 bytes as typed, without normalizing it. Nothing in the
 carrier records these settings or `crypto.kdf`, so revealing such a payload needs the same
 values.
+
+### Keyfiles
+
+A keyfile, when one is used, joins the password after the key derivation, whichever
+function ran:
+
+```text
+keyfile key = SHA-256("cipherstitch keyfile" ‖ the whole keyfile)
+master key  = HMAC-SHA256(key = keyfile key, message = the derived key)
+```
+
+The label is ASCII. A keyfile is any regular file of 32 bytes to 16 MiB. Nothing in the
+carrier records that a keyfile was used, so revealing needs the same file, byte for byte.
+Without a keyfile the derived key is the master key, as above.
+
+### Subkeys
 
 Every other key is an HKDF-SHA256 subkey of the master key, with no salt and the purpose
 as the info string:
@@ -587,7 +603,8 @@ bit by bit from the start of the recording.
    within what the carrier can have stored after the nonce (`stored_limit`).
 3. **Encrypted payloads** (only with a password). For each group that holds at least 16
    bytes:
-   1. The first 16 bytes are the salt, and one Argon2id run gives the master key.
+   1. The first 16 bytes are the salt. One Argon2id run, then the HMAC of a
+      [keyfile](#keyfiles) if one is given, gives the master key.
    2. For each candidate order (keyed, then public, then sequential in Research mode) and
       each installed built-in cipher (in the order of the [cipher ids](#ids)), the sealed
       header after the salt is read and unsealed with counter 0.
@@ -619,6 +636,8 @@ Fixed for version 1:
 - the `CipherId` string values and `ORDER_SEED`, which are HKDF info strings
 - the Argon2id profile, Research's scrypt and PBKDF2 costs and the NFC normalization of
   passwords in `kdf.py`
+- keyfiles: the label `cipherstitch keyfile`, SHA-256 over the whole file, the sizes
+  (32 bytes to 16 MiB) and the HMAC-SHA256 of the derived key in `kdf.py`
 - the zero-width units, the symbol sets and their values, and the strict and relaxed
   insertion rules
 - the whitespace symbols (a space for 0, and a no-break space or Research's tab for 1) and
@@ -635,11 +654,13 @@ Fixed for version 1:
 
 Test vectors pin these values. Never regenerate the vectors:
 
-- `tests/test_kdf.py::test_production_profile_is_frozen` and
-  `test_the_alternatives_are_frozen`
+- `tests/test_kdf.py::test_production_profile_is_frozen`,
+  `test_the_alternatives_are_frozen` and `test_the_keyfile_mix_is_frozen`
+- `tests/test_keyfiles.py::test_the_keyfile_key_is_frozen`
 - `tests/test_container.py::test_format_v1_wire_ids_are_frozen`,
   `test_format_v1_vectors_stay_readable`, `test_kdf_vectors_stay_readable`,
-  `test_the_unmasked_vector_stays_readable` and `test_the_extension_vectors_stay_readable`
+  `test_the_unmasked_vector_stays_readable`, `test_the_extension_vectors_stay_readable` and
+  `test_the_keyfile_vector_stays_readable`
 - `tests/test_slots.py::test_format_vectors_stay_readable`,
   `test_the_sequential_vector_stays_readable` and `test_the_binary_vector_stays_readable`,
   and `tests/test_feistel.py` (`GOLDEN_ORDER`)

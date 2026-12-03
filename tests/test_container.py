@@ -131,10 +131,12 @@ def test_the_sequential_seed_never_keys_an_order_or_a_subkey(
 
         return subkey(master, purpose, size)
 
-    def recorded_master_key(password: str, salt: bytes, profile: kdf.Profile | None) -> bytes:
+    def recorded_master_key(
+        password: str, salt: bytes, profile: kdf.Profile | None, keyfile_key: bytes | None
+    ) -> bytes:
         derivations.append(salt)
 
-        return master_key(password, salt, profile)
+        return master_key(password, salt, profile, keyfile_key)
 
     monkeypatch.setattr(feistel.Permutation, "__init__", recorded_init)
     monkeypatch.setattr(kdf, "subkey", recorded_subkey)
@@ -553,6 +555,15 @@ EXTENSION_VECTORS = {
 }
 
 
+# VECTOR_FILE sealed with AES-256-GCM under VECTOR_PASSWORD and the keyfile of
+# test_keyfiles.KEYFILE_KEY, at VECTOR_ARGON2. Never regenerate it either.
+KEYFILE_KEY = bytes.fromhex("0c4a21c5acf7104bb09dd701fe127d060fe568c4a1a2b3d4ddf9528db1c4f011")
+KEYFILE_VECTOR = (
+    "659bae463a409851863aac95be9f2b3d24a6696652e52c6b2ecc6cb6a3ebbe17fb7cda12b160aca87763a1"
+    "55f7b4a1ec44d340f6484eee907b2077eec604901c59287034e82828cace44"
+)
+
+
 def test_format_v1_wire_ids_are_frozen() -> None:
     assert {method.value: wire for method, wire in container._METHOD_IDS.items()} == {
         "lsb": 1,
@@ -597,6 +608,21 @@ def test_kdf_vectors_stay_readable(function: kdf.Function) -> None:
     revealed = container.reveal([(stored, candidates)], VECTOR_PASSWORD, profile=profile)
 
     assert revealed == container.Revealed(VECTOR_FILE, MethodId.OBJECT_STREAM, CipherId.AES_GCM)
+
+
+def test_the_keyfile_vector_stays_readable(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, value in VECTOR_ARGON2.items():
+        monkeypatch.setattr(kdf, name, value)
+
+    candidates = (Candidate(MethodId.OBJECT_STREAM, UnitOrder.PUBLIC),)
+    groups = [(_Memory(bytes.fromhex(KEYFILE_VECTOR)), candidates)]
+    revealed = container.reveal(groups, VECTOR_PASSWORD, keyfile_key=KEYFILE_KEY)
+
+    assert revealed == container.Revealed(VECTOR_FILE, MethodId.OBJECT_STREAM, CipherId.AES_GCM)
+
+    for keyfile_key in (None, bytes(32)):
+        with pytest.raises(NoHiddenDataError):
+            container.reveal(groups, VECTOR_PASSWORD, keyfile_key=keyfile_key)
 
 
 def test_the_unmasked_vector_stays_readable() -> None:

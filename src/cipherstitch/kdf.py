@@ -1,6 +1,8 @@
-"""The master key (Argon2id, or Research's scrypt or PBKDF2) and HKDF-SHA256 subkeys
-(docs/format.md#keys)."""
+"""The master key (Argon2id, or Research's scrypt or PBKDF2, then a keyfile's key if there is
+one) and HKDF-SHA256 subkeys (docs/format.md#keys)."""
 
+import hashlib
+import hmac
 import os
 import unicodedata
 from dataclasses import dataclass
@@ -72,9 +74,12 @@ def new_salt() -> bytes:
     return os.urandom(SALT_SIZE)
 
 
-def master_key(password: str, salt: bytes, profile: Profile | None = None) -> bytes:
+def master_key(
+    password: str, salt: bytes, profile: Profile | None = None, keyfile_key: bytes | None = None
+) -> bytes:
     """Normalizes the password to NFC (RFC 8265) unless ``profile`` says not to: a composed and
-    a decomposed "й" match. ``None`` is :func:`standard_profile`."""
+    a decomposed "й" match. ``None`` is :func:`standard_profile`. ``keyfile_key``
+    (keyfiles.read_key) keys an HMAC-SHA256 of the derived key (docs/format.md#keyfiles)."""
     if profile is None:
         profile = standard_profile()
 
@@ -85,7 +90,12 @@ def master_key(password: str, salt: bytes, profile: Profile | None = None) -> by
     except UnicodeEncodeError as exc:  # a lone surrogate, from bytes no encoding decodes
         raise CipherStitchError("Password contains characters that can't be encoded") from exc
 
-    return _derivation(salt, profile).derive(encoded)
+    derived = _derivation(salt, profile).derive(encoded)
+
+    if keyfile_key is None:
+        return derived
+
+    return hmac.new(keyfile_key, derived, hashlib.sha256).digest()
 
 
 def _derivation(salt: bytes, profile: Profile) -> Argon2id | Scrypt | PBKDF2HMAC:

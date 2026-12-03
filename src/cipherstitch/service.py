@@ -3,7 +3,7 @@
 import functools
 import secrets
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePath
 
 from cipherstitch import (
@@ -13,11 +13,13 @@ from cipherstitch import (
     container,
     extension_loader,
     kdf,
+    keyfiles,
     methods,
     offers,
     passphrase,
     payload,
     risks,
+    service_types,
     standard,
 )
 from cipherstitch.catalog import CarrierKind, CipherId, CipherKey, MethodId, MethodKey
@@ -55,98 +57,21 @@ unavailable_ciphers = offers.unavailable_ciphers
 unavailable_methods = offers.unavailable_methods
 
 new_passphrase = passphrase.generate
+new_keyfile = keyfiles.create
+
+# The types it takes and returns (service_types.py, split to keep this module under 800 lines).
+CarrierDetails = service_types.CarrierDetails
+Estimate = service_types.Estimate
+HideOptions = service_types.HideOptions
+ModeCapacity = service_types.ModeCapacity
+ResearchReveal = service_types.ResearchReveal
+RevealResult = service_types.RevealResult
 
 ProgressCallback = Callable[[int, int, str], None]
 """Called as ``(step index, step count, step label)`` before each step, and once more with the
 last step just before the result is saved; may raise to abort (nothing is saved then)."""
 
 _SPACE_CACHE_SIZE = 8
-
-
-@dataclass(frozen=True, slots=True)
-class HideOptions:
-    """What to hide with: Standard mode's rules unless ``is_research``. Only Research mode
-    reads ``settings``."""
-
-    carrier: CarrierKind = CarrierKind.IMAGE
-    method: MethodKey = MethodId.LSB
-    cipher: CipherKey = catalog.DEFAULT_CIPHER
-    password: str | None = field(default=None, repr=False)
-    is_research: bool = False
-    settings: Settings = STANDARD_SETTINGS
-
-    @property
-    def is_encrypted(self) -> bool:
-        return self.cipher != CipherId.NONE
-
-    @property
-    def mode_settings(self) -> Settings:
-        """The settings hiding runs with: Standard's in Standard mode."""
-        return self.settings if self.is_research else STANDARD_SETTINGS
-
-    @property
-    def min_password_strength(self) -> int:
-        """The zxcvbn score an encrypting hide needs: Standard's, or ``crypto.minpw``."""
-        if not self.is_research:
-            return standard.MIN_PASSWORD_STRENGTH
-
-        return int(self.settings["crypto.minpw"])
-
-
-@dataclass(frozen=True, slots=True)
-class CarrierDetails:
-    description: str
-    capacity: int | None
-
-
-@dataclass(frozen=True, slots=True)
-class Estimate:
-    required: int
-    available: int | None
-    limit: int | None = None  # the most a Standard payload may take: the advised size
-    advised: int | None = None  # the most a payload should take (risks.advised_size)
-
-    @property
-    def excess(self) -> int:
-        allowed = self.available if self.limit is None else self.limit
-
-        return 0 if allowed is None else max(self.required - allowed, 0)
-
-    @property
-    def share(self) -> float | None:
-        """The part of the capacity the payload takes; 1.0 is full."""
-        return self.required / self.available if self.available else None
-
-
-@dataclass(frozen=True, slots=True)
-class ModeCapacity:
-    """What :func:`mode_capacity` found: the mode's default method for the carrier, and the
-    bytes a payload may take with it."""
-
-    method: MethodKey
-    size: int
-
-
-@dataclass(frozen=True, slots=True)
-class ResearchReveal:
-    """What Research mode's Reveal tries: only this method and cipher, with these settings.
-    Files carry no settings, so they must be the ones that hid the payload."""
-
-    method: MethodKey
-    cipher: CipherKey
-    settings: Settings = STANDARD_SETTINGS
-
-
-@dataclass(frozen=True, slots=True)
-class RevealResult:
-    path: Path
-    size: int
-    method: MethodKey
-    cipher: CipherKey
-
-    @property
-    def is_integrity_verified(self) -> bool:
-        return self.cipher != CipherId.NONE
 
 
 def unavailable_reason(options: HideOptions, carrier_path: PurePath | None = None) -> str | None:
@@ -372,6 +297,9 @@ def hide(
     first = len(labels) - len(steps) - 1  # 1 when the carrier is compressed first
 
     _check_password(options)
+    keyfile_key = _keyfile_key(
+        options.keyfile, is_encrypted=options.is_encrypted, has_password=bool(options.password)
+    )
 
     if first:
         report(0)
@@ -403,6 +331,7 @@ def hide(
         on_step=lambda step: report(first + steps.index(step)),
         profile=engine.kdf_profile(settings),
         is_masked=engine.is_masked(settings),
+        keyfile_key=keyfile_key,
     )
 
     last_step = len(labels) - 1
@@ -416,6 +345,7 @@ def reveal(
     password: str | None = None,
     on_progress: ProgressCallback | None = None,
     research: ResearchReveal | None = None,
+    keyfile: Path | None = None,
 ) -> RevealResult:
     """Extract the hidden file into ``output_dir``, made if missing. Never overwrites an
     existing file. Standard mode tries every method but the Experimental ones and every
@@ -430,6 +360,8 @@ def reveal(
         if research.cipher == CipherId.NONE:
             password = None  # a plain frame takes none: no key steps
 
+    is_encrypted = research is None or research.cipher != CipherId.NONE
+    keyfile_key = _keyfile_key(keyfile, is_encrypted=is_encrypted, has_password=bool(password))
     settings = STANDARD_SETTINGS if research is None else research.settings
     labels = reveal_step_labels(password, research)
     report = _reporter(labels, on_progress)
@@ -445,6 +377,7 @@ def reveal(
             engine.kdf_profile(settings),
             None if research is None else research.cipher,
             engine.is_masked(settings),
+            keyfile_key=keyfile_key,
         )
     except NoHiddenDataError as exc:
         # One of the channels skipped for a missing extra may hold the payload. A payload
@@ -541,15 +474,18 @@ def hide_file(
     password: str | None = None,
     *,
     research: bool = False,
+    keyfile: str | Path | None = None,
 ) -> None:
     """Hide a file in a carrier, encrypted and scattered where possible. The method is the
     carrier type's first one that fits. Standard mode needs a very strong ``password``. With
     ``research``, a file hidden without a password is plain, and a password must still be
-    strong: Research's default ``crypto.minpw`` (lower it through :func:`hide_options`)."""
+    strong: Research's default ``crypto.minpw`` (lower it through :func:`hide_options`).
+    A ``keyfile`` joins the password."""
     carrier, secret, output = Path(carrier_path), Path(secret_path), Path(output_path)
     cipher = catalog.DEFAULT_CIPHER if password is not None or not research else CipherId.NONE
     options = hide_options(carrier, output, cipher, is_research=research)
-    options = replace(options, password=password)
+    keyfile_path = None if keyfile is None else Path(keyfile)
+    options = replace(options, password=password, keyfile=keyfile_path)
     hide(carrier, read_payload(secret), output, options)
 
 
@@ -607,11 +543,17 @@ def read_payload(path: Path) -> HiddenFile:
 
 
 def reveal_file(
-    carrier_path: str | Path, output_dir: str | Path, password: str | None = None
+    carrier_path: str | Path,
+    output_dir: str | Path,
+    password: str | None = None,
+    *,
+    keyfile: str | Path | None = None,
 ) -> Path:
     """Extract the hidden file into ``output_dir``, made if missing, and return its path:
-    Standard mode's Reveal."""
-    return reveal(Path(carrier_path), Path(output_dir), password).path
+    Standard mode's Reveal, with the ``keyfile`` used to hide, if any."""
+    keyfile_path = None if keyfile is None else Path(keyfile)
+
+    return reveal(Path(carrier_path), Path(output_dir), password, keyfile=keyfile_path).path
 
 
 def _check_research_reveal(research: ResearchReveal) -> None:
@@ -654,6 +596,17 @@ def _check_password(options: HideOptions) -> None:
 
     if password_strength(options.password or "") < minimum:
         raise WeakPasswordError(standard.weak_password(minimum, is_research=options.is_research))
+
+
+def _keyfile_key(keyfile: Path | None, *, is_encrypted: bool, has_password: bool) -> bytes | None:
+    """The keyfile's key, read before any work. A keyfile only adds to a password."""
+    if keyfile is None:
+        return None
+
+    if not (is_encrypted and has_password):
+        raise CipherStitchError("A keyfile needs a password and encryption")
+
+    return keyfiles.read_key(keyfile)
 
 
 def _check_advised_limit(

@@ -443,16 +443,17 @@ revealed = reveal_file("cover-2.png", Path("out"), password=password)
 
 Paths may be strings or `pathlib.Path` objects.
 
-- `hide_file(carrier_path, secret_path, output_path, password=None, *, research=False)`
-  hides in Standard mode, which encrypts with AES-256-GCM and needs a very strong
-  password.
+- `hide_file(carrier_path, secret_path, output_path, password=None, *, research=False,
+  keyfile=None)` hides in Standard mode, which encrypts with AES-256-GCM and needs a very
+  strong password. A [keyfile](security.md#keyfiles) joins the password.
   With `research=True`, it encrypts when a password is given and stores a masked plain
   frame otherwise (see [Stored format](format.md#unencrypted)). The password must still
   be strong, as Research mode's `crypto.minpw` parameter asks by default. Pass other
   settings to `service.hide_options` to lower it. The method is chosen as on
   the command line.
-- `reveal_file(carrier_path, output_dir, password=None)` saves the file in `output_dir`,
-  made if missing, and returns its path.
+- `reveal_file(carrier_path, output_dir, password=None, *, keyfile=None)` saves the file
+  in `output_dir`, made if missing, and returns its path. Give the keyfile used to hide, if
+  any.
 - `capacity(carrier_path, *, research=False)` is a number `ciphst capacity` prints:
   Standard mode's advised size, or with `research=True` the capacity. The nonce or salt,
   the frame, the file name and the encryption overhead come out of it, so the file must
