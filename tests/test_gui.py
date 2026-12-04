@@ -297,7 +297,8 @@ def test_hide_then_reveal_in_text(
     hide = window.hide_page
     assert hide.set_carrier_file(cover)
     assert hide.carrier_kind.value() == CarrierKind.TEXT
-    assert hide._output == tmp_path / "embedded.txt"  # the custom .png follows the carrier
+    # The custom .png follows the carrier
+    assert hide._destination.path == tmp_path / "embedded.txt"
     assert "characters · TXT" in hide.carrier_chip.meta.text()
     hide.set_payload_file(secret_file)
     _type_password(hide, STRONG)
@@ -319,29 +320,29 @@ def test_suggested_output_follows_the_carrier(
     window: MainWindow, make_image: ImageFactory, tmp_path: Path
 ) -> None:
     hide = window.hide_page
-    hide._custom_output = None
+    hide._destination.custom = None
     cover = tmp_path / "cover.md"
     cover.write_text("Some words. " * 50, encoding="utf-8")
     hide.set_carrier_file(cover)
-    assert hide._output is not None
-    assert hide._output.name.endswith(".md")
+    assert hide._destination.path is not None
+    assert hide._destination.path.name.endswith(".md")
     hide.set_carrier_file(make_image("photo.bmp"))
-    assert hide._output.suffix == ".bmp"
+    assert hide._destination.path.suffix == ".bmp"
 
 
 def test_the_suggested_output_takes_the_covers_name(
     window: MainWindow, make_image: ImageFactory
 ) -> None:
     hide = window.hide_page
-    hide._custom_output = None
+    hide._destination.custom = None
     hide.set_carrier_file(make_image("harbour.png"))
 
-    assert hide._output is not None
-    assert re.fullmatch(r"harbour(-\d+)?\.png", hide._output.name)
+    assert hide._destination.path is not None
+    assert re.fullmatch(r"harbour(-\d+)?\.png", hide._destination.path.name)
 
     hide._set_carrier(None)
 
-    assert hide._output is None
+    assert hide._destination.path is None
     assert not hide.output.text()
 
 
@@ -349,28 +350,28 @@ def test_the_output_keeps_the_covers_format_or_the_one_picked(
     window: MainWindow, make_image: ImageFactory
 ) -> None:
     hide = window.hide_page
-    hide._custom_output = None
+    hide._destination.custom = None
     formats = hide.output_format
     hide.set_carrier_file(make_image("scan.tif"))
 
-    assert hide._output is not None
-    assert hide._output.suffix == ".tif"
+    assert hide._destination.path is not None
+    assert hide._destination.path.suffix == ".tif"
     assert [formats.itemText(i) for i in range(formats.count())] == ["PNG", "BMP", "TIFF"]
     assert (formats.currentText(), formats.isEnabled()) == ("TIFF", True)
 
     formats.activated.emit(formats.findText("BMP"))
     hide.set_research(True)  # the carrier and the output are shown again
 
-    assert hide._output.suffix == ".bmp"
+    assert hide._destination.path.suffix == ".bmp"
 
     hide.set_carrier_file(make_image("photo.png"))  # a new cover: its own format, if LSB writes it
 
-    assert hide._output.suffix == ".png"
+    assert hide._destination.path.suffix == ".png"
 
     skip_unless_method_installed(MethodId.DCT)
     hide.method.set_method(MethodId.DCT)
 
-    assert hide._output.suffix == ".jpg"
+    assert hide._destination.path.suffix == ".jpg"
     assert (formats.currentText(), formats.isEnabled()) == ("JPG", False)
 
 
@@ -406,7 +407,7 @@ def test_the_save_dialog_keeps_to_the_formats_the_method_writes(
     hide._choose_output()
 
     assert offered == [("PNG (*.png);;BMP (*.bmp);;TIFF (*.tif *.tiff)", "PNG (*.png)")]
-    assert hide._output == tmp_path / saved
+    assert hide._destination.path == tmp_path / saved
     assert hide.output_format.currentText() == {".bmp": "BMP", ".png": "PNG"}.get(
         Path(saved).suffix, "TIFF"
     )
@@ -504,11 +505,11 @@ def test_corrected_custom_output_never_overwrites_a_file(
     window: MainWindow, tmp_path: Path
 ) -> None:
     hide = window.hide_page
-    hide._set_output(tmp_path / "notes.png")
+    hide._destination.set_path(tmp_path / "notes.png")
     cover = tmp_path / "notes.txt"
     cover.write_text("Some words. " * 50, encoding="utf-8")
     hide.set_carrier_file(cover)
-    assert hide._output == tmp_path / "notes-2.txt"
+    assert hide._destination.path == tmp_path / "notes-2.txt"
 
 
 @pytest.mark.usefixtures("research")
@@ -531,7 +532,7 @@ def test_a_custom_output_moves_on_after_each_hide(
 
         assert hide.footer.status_text.text().startswith("Saved to")
         assert hide._last_output == tmp_path / name
-        assert hide._output == tmp_path / following
+        assert hide._destination.path == tmp_path / following
         assert hide.output.text().endswith(following)
 
 
@@ -551,7 +552,7 @@ def test_audio_carrier_keeps_its_format(
     assert hide.set_carrier_file(cover)
     assert hide.carrier_kind.value() == CarrierKind.AUDIO
     assert "16-bit mono · WAV" in hide.carrier_chip.meta.text()
-    assert hide._output == tmp_path / "embedded.wav"
+    assert hide._destination.path == tmp_path / "embedded.wav"
     hide.set_payload_file(secret_file)
     _type_password(hide, STRONG)
     hide.footer.primary.click()
@@ -580,7 +581,7 @@ def test_document_carrier_with_whitespace_padding(
     hide = window.hide_page
     assert hide.set_carrier_file(cover)
     assert hide.carrier_kind.value() == CarrierKind.DOCUMENT
-    assert hide._output == tmp_path / "embedded.docx"
+    assert hide._destination.path == tmp_path / "embedded.docx"
     assert "holds up to 64.0 KiB" in hide.carrier_chip.meta.text()  # object stream
     hide.method.set_method(MethodId.WHITESPACE)
     assert "holds up to 480 B" in hide.carrier_chip.meta.text()
@@ -719,7 +720,7 @@ def test_a_carrier_is_compressed_in_the_background(
         assert not hide.footer.primary.isEnabled()
 
         release.set()
-        qtbot.waitUntil(lambda: not hide._compressions.is_running)
+        qtbot.waitUntil(lambda: not hide._carrier.compressions.is_running)
 
     assert hide.carrier_chip.meta.text() == "192 × 128 · CR2 · holds up to 2.5 KiB"
     assert hide.footer.primary.isEnabled()
@@ -745,12 +746,12 @@ def test_new_research_settings_compress_the_carrier_again_in_the_background(
     window.research_switch.click()
     hide.method.set_method(MethodId.DCT)
     hide.set_carrier_file(make_image("scan.png", size=(320, 240)))
-    qtbot.waitUntil(lambda: not hide._compressions.is_running)
+    qtbot.waitUntil(lambda: not hide._carrier.compressions.is_running)
     hide.set_settings(Settings.of({"pre.q": 80}))
 
     assert hide.carrier_chip.meta.text() == "Compressing to JPEG…"
 
-    qtbot.waitUntil(lambda: not hide._compressions.is_running)
+    qtbot.waitUntil(lambda: not hide._carrier.compressions.is_running)
 
     assert "holds up to" in hide.carrier_chip.meta.text()
     assert len(threads) == 2
@@ -792,7 +793,7 @@ def test_choosing_a_raw_shows_dct(
     assert hide.options().method == MethodId.LSB
 
     hide.set_carrier_file(raw)
-    qtbot.waitUntil(lambda: not hide._compressions.is_running)
+    qtbot.waitUntil(lambda: not hide._carrier.compressions.is_running)
 
     assert hide.options().method == MethodId.DCT
 
@@ -852,12 +853,12 @@ def test_a_precover_written_again_is_compressed_again(
             "Compressing cover.png to JPEG to measure its capacity…"
         )
         assert not hide.footer.primary.isEnabled()
-        assert hide._compressions.is_running
+        assert hide._carrier.compressions.is_running
 
     release.set()
     qtbot.waitUntil(lambda: hide.carrier_chip.meta.text() == "14 bytes · holds up to 2.5 KiB")
 
-    assert not hide._compressions.is_running
+    assert not hide._carrier.compressions.is_running
     assert hide.footer.status_text.text() == ""
     assert hide.footer.primary.isEnabled()
     assert compressions == ["cover.png", "cover.png"]
@@ -891,16 +892,16 @@ def test_compressions_run_one_at_a_time_and_only_the_latest_request_waits(
     hide.set_settings(Settings.of({"pre.q": 80}))
     hide.set_settings(Settings.of({"pre.q": 70}))
 
-    assert hide._compressions.is_running
+    assert hide._carrier.compressions.is_running
     assert compressed == []
     assert hide.carrier_chip.meta.text() == "Compressing to JPEG…"
 
     release.set()
-    qtbot.waitUntil(lambda: not hide._compressions.is_running)
+    qtbot.waitUntil(lambda: not hide._carrier.compressions.is_running)
 
     assert compressed == [Settings(), Settings.of({"pre.q": 70})]
-    assert hide._compressed is not None
-    assert hide._compressed[1] == Settings.of({"pre.q": 70})
+    assert hide._carrier.compressed is not None
+    assert hide._carrier.compressed[1] == Settings.of({"pre.q": 70})
     assert hide.carrier_chip.meta.text() == "192 × 128 · PNG · holds up to 2.5 KiB"
     assert hide.footer.primary.isEnabled() is False  # no payload yet
     assert hide.footer.status_text.text() == ""
@@ -961,7 +962,7 @@ def test_a_method_that_cannot_use_the_carrier_says_why_once(
     monkeypatch.setattr(service, "estimate", estimate)
     hide.method.set_method(MethodId.DCT)
     hide.set_carrier_file(carrier)
-    qtbot.waitUntil(lambda: not hide._compressions.is_running)
+    qtbot.waitUntil(lambda: not hide._carrier.compressions.is_running)
 
     for text in ("p", "pa", "pas"):
         hide.text.setPlainText(text)
@@ -1351,13 +1352,13 @@ def test_closing_the_window_drops_a_compressions_outcome(
     monkeypatch.setattr(service, "describe_carrier", describe)
     hide.set_carrier_file(carrier)
 
-    assert hide._compressions.is_running
+    assert hide._carrier.compressions.is_running
 
     window.close()
     release.set()
-    qtbot.waitUntil(lambda: not hide._compressions.is_running)
+    qtbot.waitUntil(lambda: not hide._carrier.compressions.is_running)
 
-    assert hide._unusable is None
+    assert hide._carrier.unusable is None
     assert quits == [None]  # the compression was the last task
 
 
@@ -2249,7 +2250,7 @@ def test_the_parameters_row_follows_dcts_kind_of_cover(
     assert hide.parameters.title.text() == "Standard values"
 
     hide.set_carrier_file(make_image("scan.png"))
-    qtbot.waitUntil(lambda: not hide._compressions.is_running)
+    qtbot.waitUntil(lambda: not hide._carrier.compressions.is_running)
 
     assert hide.options().method == MethodId.DCT
     assert hide.parameters.title.text() == "1 changed from Standard"

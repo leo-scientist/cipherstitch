@@ -1,7 +1,6 @@
 """Hide page: carrier, method, payload, encryption, password, Research parameters and
 destination."""
 
-import functools
 from pathlib import Path
 
 from PySide6.QtWidgets import (
@@ -13,36 +12,28 @@ from PySide6.QtWidgets import (
 )
 
 from cipherstitch import catalog, ciphers, service, standard
-from cipherstitch.catalog import CarrierKind, CipherId, MethodKey
-from cipherstitch.errors import CipherStitchError, UnsupportedFormatError
+from cipherstitch.catalog import CarrierKind, CipherId
+from cipherstitch.errors import CipherStitchError
 from cipherstitch.gui import theme
-from cipherstitch.gui.compressions import Compression, CompressionQueue, Version, version
-from cipherstitch.gui.file_dialogs import open_file_name, save_file_name
+from cipherstitch.gui.file_dialogs import open_file_name
 from cipherstitch.gui.pages.base import (
     OperationPage,
     error_message,
-    print_cause,
     show_in_folder,
-    unreadable,
     unreadable_file,
 )
+from cipherstitch.gui.pages.hide_carrier import HideCarrier
+from cipherstitch.gui.pages.hide_output import HideOutput
 from cipherstitch.gui.widgets.capacity import CapacityMeter
 from cipherstitch.gui.widgets.cipher_picker import CipherField
 from cipherstitch.gui.widgets.common import (
     CARRIER_ICONS,
-    OutputFormats,
     column,
     display_path,
-    format_name,
-    free_path,
     icon_button,
     icon_label,
     label,
-    media_folder,
-    output_formats,
     row,
-    show_formats,
-    usual_suffix,
 )
 from cipherstitch.gui.widgets.file_chip import FileChip
 from cipherstitch.gui.widgets.keyfile import KeyfileField
@@ -68,25 +59,17 @@ _TEXT_MIN_HEIGHT = 90
 class HidePage(OperationPage):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__("Hide payload", "lock-key", parent)
-        self.carrier_path: Path | None = None
         self.payload_path: Path | None = None
-        self._output: Path | None = None
-        self._custom_output: Path | None = None  # picked in the save dialog
-        self._chosen_format: str | None = None  # an output format picked by hand
         self._last_output: Path | None = None
         self._is_research = False
         self._settings: Settings = STANDARD_SETTINGS  # Research's, kept while in Standard
-        # A RAW, PNG or TIFF for DCT is compressed in the background first, and describing
-        # and estimating it afterwards reuse the result.
-        self._compressions = CompressionQueue(self)
-        self._compressions.done.connect(self._on_compressed)
-        self._compressions.idle.connect(self._settle)
-        self._compressed: Compression | None = None
-        # A method that cannot use a carrier version, and why: describing and estimating
-        # would otherwise run the failing work (a compression, say) on every keystroke.
-        self._unusable: tuple[Version, MethodKey, str] | None = None
 
         self._build_form()
+        self._carrier = HideCarrier(self, self.carrier_chip, self.options, self._set_carrier)
+        self._carrier.compressions.idle.connect(self._settle)
+        self._destination = HideOutput(
+            self, self.output, self.output_format, self.options, lambda: self._carrier.path
+        )
         self._connect()
         self.set_research(False)
 
@@ -163,7 +146,7 @@ class HidePage(OperationPage):
         self.footer.show_in_folder_requested.connect(self._show_output)
         self.parameters.profile_loaded.connect(lambda loaded: self.set_settings(loaded.settings))
         self.parameters.cleared.connect(lambda: self.set_settings(STANDARD_SETTINGS))
-        self.output_format.activated.connect(self._on_output_format)
+        self.output_format.activated.connect(self._destination.on_format)
         self._on_payload_kind(_PAYLOAD_FILE)
 
     # — public: used by drag and drop —
@@ -242,6 +225,10 @@ class HidePage(OperationPage):
 
     # — state —
 
+    @property
+    def carrier_path(self) -> Path | None:
+        return self._carrier.path
+
     def options(self) -> service.HideOptions:
         is_encrypted = self.cipher.cipher().id != CipherId.NONE
         password = self.password.text() if is_encrypted else None
@@ -281,12 +268,12 @@ class HidePage(OperationPage):
         carrier = service.carrier_for_path(self.carrier_path, is_research=self._is_research)
 
         if carrier is None or carrier.kind != self.carrier_kind.value():
-            self.carrier_path = None
+            self._carrier.path = None
 
     def _use_carrier_file(self, path: Path) -> None:
         """A newly chosen carrier file: a method that can run on it, and the output in its
         own format again (if the method can write it)."""
-        self._chosen_format = None
+        self._destination.chosen_format = None
         self._show_mode_methods(CarrierKind(self.carrier_kind.value()), path)
         self._set_carrier(path)
 
@@ -310,193 +297,26 @@ class HidePage(OperationPage):
     def _on_method(self) -> None:
         self._set_carrier(self.carrier_path)  # capacity depends on the method
 
-    def _output_suffixes(self) -> tuple[str, ...]:
-        options = self.options()
-
-        return service.output_suffixes(
-            options.method, self.carrier_path, is_research=options.is_research
-        )
-
-    def _output_format(self, formats: OutputFormats) -> str:
-        """The format picked by hand, else the carrier's own, else the method's first."""
-        own = None if self.carrier_path is None else usual_suffix(self.carrier_path.suffix.lower())
-
-        return next((f for f in (self._chosen_format, own) if f in formats), next(iter(formats)))
-
-    def _suggest_output(self) -> None:
-        """Default destination: the cover's name, made free (``photo-2.png``), in the user's
-        media folder and the output format (FLAC in, FLAC out), and none without a cover. The
-        tool's name would mark the file. A custom destination only gets its suffix corrected,
-        and moves on to a free name after each hide (:meth:`_on_succeeded`). The format picker
-        follows."""
-        formats = output_formats(self._output_suffixes())
-        chosen = self._output_format(formats)
-        suffixes = formats[chosen]
-        current = None if self._output is None else self._output.suffix.lower()
-        own = None if self.carrier_path is None else self.carrier_path.suffix.lower()
-        suffix = next((s for s in (current, own) if s in suffixes), suffixes[0])  # .tif or .tiff
-        show_formats(self.output_format, formats, chosen)
-
-        if self._custom_output is not None:
-            if self._output is not None and current != suffix:
-                self._set_output(free_path(self._output.parent, self._output.stem, suffix))
-
-            return
-
-        if self.carrier_path is None:
-            self._output = None
-            self.output.clear()
-
-            return
-
-        kind = CarrierKind(self.carrier_kind.value())
-        self._set_output(free_path(media_folder(kind), self.carrier_path.stem, suffix))
-
-    def _on_output_format(self, index: int) -> None:
-        self._chosen_format = self.output_format.itemData(index)
-        self._suggest_output()
-
-    def _set_output(self, path: Path) -> None:
-        self._output = path
-        self.output.setText(display_path(path))
-
     def _on_payload_kind(self, kind: str) -> None:
         self.payload_chip.setVisible(kind == _PAYLOAD_FILE)
         self.text.setVisible(kind == _PAYLOAD_TEXT)
         self._refresh()
 
     def _set_carrier(self, path: Path | None) -> None:
-        self.carrier_path = path
-        error = self._show_carrier(path)
-
-        if error is not None:
-            self.carrier_path = None
-
-        self._suggest_output()
+        error = self._carrier.set_path(path)
+        self._destination.suggest()
         self._refresh()
 
         if error is not None:
             self.footer.set_status("error", error)
 
-    def _show_carrier(self, path: Path | None) -> str | None:
-        """Show ``path`` in the carrier chip; the error message if it cannot be read."""
-        kind = CarrierKind(self.carrier_kind.value())
-        icon = CARRIER_ICONS[kind]
-
-        if path is None:
-            suffixes = service.carrier_suffixes(kind, is_research=self._is_research)
-            names = dict.fromkeys(format_name(suffix) for suffix in suffixes)
-            self.carrier_chip.set_file(icon, "No carrier selected", " · ".join(names))
-
-            return None
-
-        if self._is_compressing(path):
-            self._show_compressing(path)
-
-            return None
-
-        options = self.options()
-        # Straight to the default method, where describing falls back after a failure
-        described = None if self._unusable_reason(path, options.method) else options.method
-
-        try:
-            details = service.describe_carrier(
-                path, kind, described, options.mode_settings, is_research=options.is_research
-            )
-        except (CipherStitchError, OSError) as exc:
-            print_cause(exc)
-            self.carrier_chip.set_file(icon, path.name, "Unreadable file")
-
-            return unreadable(path, exc)
-
-        capacity = (
-            f"holds up to {format_size(details.capacity)}"
-            if details.capacity is not None
-            else "capacity unknown"
-        )
-        self.carrier_chip.set_file(icon, path.name, f"{details.description} · {capacity}")
-
-        return None
-
-    def _is_compressing(self, path: Path | None) -> bool:
-        """Whether ``path`` must be compressed before it can be described: a RAW, or a PNG or
-        TIFF for DCT, not yet compressed in this version at these settings."""
-        if path is None or not service.compresses_carrier(path, self.options().method):
-            return False
-
-        compression = self._compression(path)
-
-        return compression is not None and compression != self._compressed
-
-    def _compression(self, path: Path) -> Compression | None:
-        """The version of ``path`` and the settings it would be compressed at: each setting
-        that changes the compression or the capacity is cached apart."""
-        current = version(path)
-
-        return None if current is None else (current, self.options().mode_settings)
-
-    def _show_compressing(self, path: Path) -> None:
-        """Compress ``path`` on a worker thread unless that is under way, and say so."""
-        kind = CarrierKind(self.carrier_kind.value())
-        self._compress(path, kind)
-        self.carrier_chip.set_file(CARRIER_ICONS[kind], path.name, "Compressing to JPEG…")
-
-    def _compress(self, path: Path, kind: CarrierKind) -> None:
-        """Compress ``path`` on a worker thread (seconds for a large RAW), then show it."""
-        compression = self._compression(path)
-
-        if compression is None:
-            return
-
-        options = self.options()
-
-        def job(_report: service.ProgressCallback) -> None:
-            service.describe_carrier(
-                path, kind, options.method, options.mode_settings, is_research=options.is_research
-            )
-            service.estimate(path, "", 0, options)
-
-        remember = functools.partial(self._remember_unusable, compression[0], options.method)
-        self._compressions.request(compression, job, remember)
-
     def has_tasks(self) -> bool:
-        return super().has_tasks() or self._compressions.is_running
+        return super().has_tasks() or self._carrier.compressions.is_running
 
     def cancel_tasks(self) -> None:
         """Compressing has no steps to stop at, so it runs on, but its outcome is dropped."""
         super().cancel_tasks()
-        self._compressions.cancel()
-
-    def _on_compressed(self, compression: Compression) -> None:
-        compressed = compression[0]
-        path = compressed[0]
-
-        if path != self.carrier_path:
-            return  # another carrier was chosen meanwhile
-
-        # Also after a failure: describing the carrier again reports why. A version written
-        # meanwhile gets compressed in turn, and so do other settings.
-        if version(path) == compressed:
-            self._compressed = compression
-
-        self._set_carrier(path)
-
-    def _remember_unusable(
-        self, version: Version | None, method: MethodKey, error: Exception
-    ) -> None:
-        """Remember that ``method`` cannot use this carrier version. Other errors may not
-        last (a file being written) or depend on more than the method."""
-        if version is not None and isinstance(error, UnsupportedFormatError):
-            self._unusable = (version, method, str(error))
-
-    def _unusable_reason(self, path: Path | None, method: MethodKey) -> str | None:
-        """Why ``method`` cannot use this version of ``path``, if it failed to."""
-        if path is None or self._unusable is None:
-            return None
-
-        unusable, unusable_method, reason = self._unusable
-
-        return reason if (unusable, unusable_method) == (version(path), method) else None
+        self._carrier.compressions.cancel()
 
     def _refresh(self) -> None:
         if self.footer.is_working:
@@ -515,7 +335,7 @@ class HidePage(OperationPage):
 
         payload = self._payload()
         self._show_payload(payload)
-        is_compressing = self._is_compressing(self.carrier_path)
+        is_compressing = self._carrier.is_compressing(self.carrier_path)
         estimate = self._show_capacity(options, payload, is_compressing=is_compressing)
         excess = estimate.excess if estimate is not None else 0
 
@@ -524,14 +344,15 @@ class HidePage(OperationPage):
             unreadable_file(payload_path)  # gone since it was chosen
             or unreadable_file(options.keyfile)
             or service.unavailable_reason(options, self.carrier_path)
-            or self._unusable_reason(self.carrier_path, options.method)
+            or self._carrier.unusable_reason(self.carrier_path, options.method)
         )
         self._show_detection_risks(options, estimate, can_hide=reason is None)
         warning = self._warning(reason, estimate, is_encrypted=options.is_encrypted)
 
         if is_compressing and self.carrier_path is not None:
             name = self.carrier_path.name
-            self._show_compressing(self.carrier_path)  # starts it for a version written since
+            # Starts it for a version written since
+            self._carrier.show_compressing(self.carrier_path)
             self.footer.show_busy(f"Compressing {name} to JPEG to measure its capacity…")
         elif warning:
             self.footer.set_status("warning", warning)
@@ -615,7 +436,7 @@ class HidePage(OperationPage):
             return None
 
         try:
-            estimate = self._estimate(self.carrier_path, name, size, options)
+            estimate = self._carrier.estimate(self.carrier_path, name, size, options)
         except (CipherStitchError, OSError):
             self.capacity.show_estimate(size, None, is_encrypted=options.is_encrypted)
 
@@ -631,23 +452,6 @@ class HidePage(OperationPage):
         )
 
         return estimate if size else None
-
-    def _estimate(
-        self, path: Path, name: str, size: int, options: service.HideOptions
-    ) -> service.Estimate:
-        """The service's estimate, or the error of a method that cannot use this version of
-        the carrier, raised again without running the failing work again."""
-        reason = self._unusable_reason(path, options.method)
-
-        if reason is not None:
-            raise UnsupportedFormatError(reason)
-
-        try:
-            return service.estimate(path, name, size, options)
-        except UnsupportedFormatError as exc:
-            self._remember_unusable(version(path), options.method, exc)
-
-            raise
 
     def _show_detection_risks(
         self, options: service.HideOptions, estimate: service.Estimate | None, *, can_hide: bool
@@ -689,7 +493,9 @@ class HidePage(OperationPage):
     def _is_ready(self, options: service.HideOptions, payload: tuple[str, int] | None) -> bool:
         """Every input is filled in, and the password is set and confirmed if needed."""
         has_files = (
-            self.carrier_path is not None and payload is not None and self._output is not None
+            self.carrier_path is not None
+            and payload is not None
+            and self._destination.path is not None
         )
         has_password = not options.is_encrypted or (
             bool(options.password)
@@ -717,35 +523,14 @@ class HidePage(OperationPage):
             self.set_payload_file(Path(chosen))
 
     def _choose_output(self) -> None:
-        """One filter per format. A file name in another format, or in none, takes the
-        format of the filter picked in the dialog."""
-        formats = output_formats(self._output_suffixes())
-        filters = {
-            usual: f"{format_name(usual)} ({' '.join(f'*{suffix}' for suffix in suffixes)})"
-            for usual, suffixes in formats.items()
-        }
-        current = self._output_format(formats)
-        chosen, chosen_filter = save_file_name(
-            self, "Save as", str(self._output or ""), ";;".join(filters.values()), filters[current]
-        )
-
-        if not chosen:
-            return
-
-        path = Path(chosen)
-        typed = usual_suffix(path.suffix.lower())
-        picked = next((usual for usual, name in filters.items() if name == chosen_filter), current)
-        self._chosen_format = typed if typed in formats else picked
-        self._custom_output = path
-        self._set_output(path)
-        self._suggest_output()
-        self._refresh()
+        if self._destination.choose():
+            self._refresh()
 
     # — run —
 
     def _on_action(self) -> None:
         self._refresh()  # a file deleted since it was chosen: the footer says so
-        carrier_path, output = self.carrier_path, self._output
+        carrier_path, output = self.carrier_path, self._destination.path
 
         if not self.footer.primary.isEnabled() or carrier_path is None or output is None:
             return
@@ -778,13 +563,7 @@ class HidePage(OperationPage):
             return
 
         self._last_output = result
-
-        if self._custom_output is not None:
-            # The save dialog asked before replacing that file, a second hide wouldn't ask.
-            stem = self._custom_output.stem
-            self._set_output(free_path(result.parent, stem, result.suffix))
-
-        self._suggest_output()
+        self._destination.after_saving(result)
         self.footer.set_status("done", f"Saved to {display_path(result)}", can_show_in_folder=True)
 
     def _on_failed(self, error: Exception) -> None:

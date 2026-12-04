@@ -250,8 +250,8 @@ def test_compressing_a_carrier_describes_it_in_the_pages_mode(
     raw = tmp_path / "photo.dng"
     raw.write_bytes(b"raw")
     window.research_switch.click()
-    window.hide_page._compress(raw, CarrierKind.IMAGE)
-    qtbot.waitUntil(lambda: not window.hide_page._compressions.is_running)
+    window.hide_page._carrier.compress(raw, CarrierKind.IMAGE)
+    qtbot.waitUntil(lambda: not window.hide_page._carrier.compressions.is_running)
 
     assert modes == [{"is_research": True}]
 
