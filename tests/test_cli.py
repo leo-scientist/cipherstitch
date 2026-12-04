@@ -114,10 +114,12 @@ def test_hide_rejects_bad_password_input(
 
 
 def test_capacity(make_image: ImageFactory, capsys: pytest.CaptureFixture[str]) -> None:
+    """The second line is for a public key, whose frame takes 16 bytes more."""
     assert cli.main(["capacity", str(make_image(size=(64, 48)))]) == 0
-    assert capsys.readouterr().out.strip() == (
-        "LSB: 97 bytes in Standard mode (the advised size), 808 bytes in Research mode"
-    )
+    assert capsys.readouterr().out.splitlines() == [
+        "LSB: 97 bytes in Standard mode (the advised size), 808 bytes in Research mode",
+        "For a public key: 81 bytes in Standard mode, 792 bytes in Research mode",
+    ]
 
 
 def test_capacity_says_why_standard_mode_cant_use_the_carrier(
@@ -127,10 +129,11 @@ def test_capacity_says_why_standard_mode_cant_use_the_carrier(
     cover.write_text("Every word here can carry two bits. " * 400, encoding="utf-8")
 
     assert cli.main(["capacity", str(cover)]) == 0
-    assert capsys.readouterr().out.strip() == (
+    assert capsys.readouterr().out.splitlines() == [
         "Zero-width characters: 2700 bytes in Research mode. "
-        "Off in Standard mode: no recommended method for this carrier"
-    )
+        "Off in Standard mode: no recommended method for this carrier",
+        "For a public key: 2684 bytes in Research mode",
+    ]
 
 
 def test_capacity_gives_standards_error_when_neither_mode_can_use_the_carrier(
@@ -585,7 +588,11 @@ def test_research_reveal_options_go_together(
 @pytest.mark.parametrize(
     ("options", "hint"),
     [
-        ([], "hint: encrypted? Add -e to type the password. Hidden in Research mode? "),
+        (
+            [],
+            "hint: encrypted? Add -e to type the password, or -k with your private key. "
+            "Hidden in Research mode? ",
+        ),
         (["-e"], "hint: hidden in Research mode? "),
     ],
     ids=["without-password", "with-password"],

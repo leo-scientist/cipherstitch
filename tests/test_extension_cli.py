@@ -161,7 +161,8 @@ def test_capacity_counts_an_extensions_method_only_with_research(
     assert _run(capsys, "capacity", cover) == (1, "", "error: .fxb is not a supported carrier\n")
     assert _run(capsys, "capacity", cover, "--research") == (
         0,
-        f"Byte LSB: 512 bytes in Research mode. {refusal}\n",
+        f"Byte LSB: 512 bytes in Research mode. {refusal}\n"
+        "For a public key: 496 bytes in Research mode\n",
         f"warning: {BROKEN}\n",
     )
 

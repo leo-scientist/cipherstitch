@@ -3,10 +3,10 @@
 - [Installation](installation.md): uv and pip, the optional extras, platform notes,
   updating and uninstalling
 - [User guide](user-guide.md): the command line, the desktop app, Standard and Research
-  mode, profiles, the Python API and troubleshooting
+  mode, public keys, profiles, the Python API and troubleshooting
 - [Embedding methods](methods.md): how each method works, its capacity and its limits
-- [Security model](security.md): what is protected and what is not, passwords and keyfiles,
-  and how to stay inconspicuous
+- [Security model](security.md): what is protected and what is not, passwords, keyfiles and
+  public keys, and how to stay inconspicuous
 - [Detectability](detectability.md): how hard CipherStitch's payloads are to detect,
   measured
 - [Architecture](architecture.md): modules, data flow, extending CipherStitch

@@ -60,6 +60,7 @@ unavailable_methods = offers.unavailable_methods
 
 # Keyfiles, passphrases and the key pairs of hiding for a public key (service_keys.py).
 check_keyfile = service_keys.check_keyfile
+check_private_key = service_keys.check_private_key
 check_recipient = service_keys.check_recipient
 new_keyfile = service_keys.new_keyfile
 new_passphrase = service_keys.new_passphrase

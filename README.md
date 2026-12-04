@@ -66,8 +66,16 @@ ciphst reveal cover-2.png -d ./out -e            # -e: ask for the password
 ciphst-gui                                       # the desktop app
 ```
 
-More in the [user guide](docs/user-guide.md): every command and option, keyfiles, the
-desktop app, Research mode and the Python API.
+To receive files without sharing a password, make a key pair and give out the public key:
+
+```bash
+ciphst keygen me.cskey --public me.cspub                 # you: a key pair, asks for a passphrase
+ciphst hide cover.png report.pdf -o out.png -r me.cspub  # a sender: for your public key
+ciphst reveal out.png -d ./out -k me.cskey               # you: reveal with your private key
+```
+
+More in the [user guide](docs/user-guide.md): every command and option, keyfiles, public
+keys, the desktop app, Research mode and the Python API.
 
 ## Installation
 

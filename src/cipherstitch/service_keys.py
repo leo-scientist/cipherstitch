@@ -8,6 +8,7 @@ from pathlib import Path
 from cipherstitch import catalog, container, keyfiles, passphrase, service_types, standard
 from cipherstitch.container import Capacity
 from cipherstitch.errors import CipherStitchError, WeakPasswordError
+from cipherstitch.files import regular_file_problem
 from cipherstitch.params.settings import STANDARD as STANDARD_SETTINGS
 from cipherstitch.params.settings import Settings
 from cipherstitch.password import password_strength
@@ -30,6 +31,19 @@ def check_keyfile(path: Path) -> None:
     """Raises why ``path`` can't be a keyfile: a front end checks it as it is chosen, or before
     asking for the password."""
     keyfiles.read_key(path)
+
+
+def check_private_key(path: Path) -> None:
+    """Raises why ``path`` can't be a private key file before its passphrase is asked for: a
+    folder, a named pipe, or a file that can't be read (a missing one keeps its
+    ``FileNotFoundError``). Whether it holds a key shows only when it unlocks."""
+    problem = regular_file_problem(path)  # before opening: a named pipe would block
+
+    if problem is not None:
+        raise CipherStitchError(f"Private key {problem}")
+
+    with path.open("rb"):
+        pass
 
 
 def keyfile_key(keyfile: Path | None, *, is_encrypted: bool, has_password: bool) -> bytes | None:

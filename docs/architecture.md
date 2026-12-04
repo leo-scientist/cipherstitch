@@ -50,6 +50,7 @@ flowchart TD
 | `media/`                    | reading, describing and writing each carrier format                         |
 | `errors.py`                 | the exception hierarchy                                                     |
 | `cli.py`                    | the `ciphst` command                                                        |
+| `cli_keys.py`               | the `keygen` and `pubkey` commands, `-r` and `-k`, and the hidden prompts   |
 | `gui/`                      | the PySide6 desktop app                                                     |
 
 ## Hiding

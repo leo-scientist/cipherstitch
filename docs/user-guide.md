@@ -7,14 +7,16 @@ the same files.
 ## Command line
 
 ```text
-ciphst hide CARRIER FILE -o OUTPUT [--research] [-e] [--keyfile KEYFILE] [--carrier KIND]
-            [--method METHOD] [--cipher CIPHER] [--profile PROFILE]
-ciphst reveal CARRIER [-d DIR] [-e] [--keyfile KEYFILE]
+ciphst hide CARRIER FILE -o OUTPUT [--research] [-e] [--keyfile KEYFILE] [-r KEY]
+            [--carrier KIND] [--method METHOD] [--cipher CIPHER] [--profile PROFILE]
+ciphst reveal CARRIER [-d DIR] [-e] [--keyfile KEYFILE] [-k PRIVATE_KEY]
               [--research --method METHOD --cipher CIPHER] [--profile PROFILE]
 ciphst capacity CARRIER [--research]
 ciphst extensions
 ciphst passphrase
 ciphst keyfile PATH
+ciphst keygen PATH [--public PATH] [--research]
+ciphst pubkey PATH [--public PATH]
 ciphst --version
 ```
 
@@ -29,6 +31,7 @@ Hides `FILE` in `CARRIER` and saves the result to `OUTPUT`, in
 | `--research`           | [Research mode](#standard-and-research-mode): every carrier type, method and cipher |
 | `-e`, `--encrypt`      | with `--research`, ask for a password and encrypt with AES-256-GCM. Standard mode always does |
 | `--keyfile KEYFILE`    | a [keyfile](security.md#keyfiles) that joins the password. Encrypts, as `-e` does |
+| `-r`, `--recipient KEY` | hide for someone's [public key](#public-keys) instead of a password: its text or its `.cspub` file. Not with `-e`, `--keyfile` or `--cipher none` |
 | `--cipher CIPHER`      | the cipher (any cipher but `none` implies `--encrypt`)                  |
 | `--method METHOD`      | the embedding method                                                    |
 | `--carrier KIND`       | `image`, `audio`, `document` or `text`, checked against the extension   |
@@ -53,7 +56,8 @@ one in Research mode names the choices.
   extension.
 - **Checks first:** the options, the output format and, in Standard mode, the advised size
   are checked before you are asked for the password. You type the password twice, and it
-  must not be empty. Its strength is checked once you have typed it.
+  must not be empty. Its strength is checked once you have typed it. With `-r` there is no
+  password, and the command prints the fingerprint of the key it hides for.
 - **Without encryption** (`--research` without `-e`) the command prints
   `warning: without --encrypt anyone who finds the payload can read it`.
 - **An option Standard mode turns off** fails with `Off in Standard mode …`. When Research
@@ -73,6 +77,7 @@ one in Research mode names the choices.
 ciphst hide cover.png report.pdf -o cover-2.png
 ciphst hide IMG_0042.CR2 report.pdf -o photo.jpg
 ciphst hide scan.png report.pdf -o scan.jpg
+ciphst hide cover.png report.pdf -o cover-3.png -r anna.cspub
 ciphst hide essay.md key.txt -o essay-2.md --research -e
 ciphst hide song.wav key.txt -o song-2.wav --research --method echo-hiding --cipher chacha20-poly1305
 ciphst hide cover.png notes.txt -o out.png --research --method lsb --cipher none
@@ -87,6 +92,7 @@ Extracts the hidden file from `CARRIER` into a directory, under its original nam
 | `-d`, `--output-dir` | where to save the file (default: the current directory)  |
 | `-e`, `--encrypted`  | ask for the password used to hide                        |
 | `--keyfile KEYFILE`  | the keyfile used to hide, if any. Asks for the password, as `-e` does |
+| `-k`, `--private-key PRIVATE_KEY` | your [private key](#public-keys), for a file hidden for your public key. Asks for its passphrase. With `-e` too, the password is tried as well |
 | `--research`         | try only `--method` and `--cipher`, which it needs        |
 | `--method METHOD`    | with `--research`, the method used to hide               |
 | `--cipher CIPHER`    | with `--research`, the cipher used to hide. Any but `none` asks for the password |
@@ -95,11 +101,13 @@ Extracts the hidden file from `CARRIER` into a directory, under its original nam
 - Without `--research`, the method and the cipher are detected, so only the password is
   needed (see [Standard and Research mode](#standard-and-research-mode)).
 - When nothing is revealed, the error is the same whatever the cause. A hint follows: add
-  `-e` if the payload was encrypted, or reveal with `--research` and the same `--method`
-  and `--cipher` if it was hidden in Research mode. After a Research reveal, the hint says
-  that the method, cipher and parameters must be the ones used for hiding, and that
-  `--profile` gives parameters other than the defaults. A method the file type may hold
-  that needs a missing extra adds its install hint to the error.
+  `-e` if the payload was encrypted, or `-k` with your private key, or reveal with
+  `--research` and the same `--method` and `--cipher` if it was hidden in Research mode.
+  After a Research reveal, the hint says that the method, cipher and parameters must be the
+  ones used for hiding, and that `--profile` gives parameters other than the defaults. A
+  method the file type may hold that needs a missing extra adds its install hint to the
+  error. After a reveal with `-k`, a first hint names your key's fingerprint, so that you
+  can ask the sender which key they hid the file for.
 - The directory given with `-d` is made if it does not exist.
 - Revealing never overwrites a file. It fails with `… already exists in …` instead.
 - If you give a password but the payload was not encrypted, a warning says that the
@@ -107,15 +115,17 @@ Extracts the hidden file from `CARRIER` into a directory, under its original nam
 
 ```bash
 ciphst reveal cover-2.png -d ./out -e
+ciphst reveal cover-3.png -d ./out -k me.cskey
 ciphst reveal song-2.wav --research --method echo-hiding --cipher chacha20-poly1305
 ciphst reveal photo-2.png --profile fast.csprofile
 ```
 
 ### `capacity`
 
-Prints how many bytes the carrier has room for in each mode, on one line. The 16-byte
-nonce or salt, the frame, the file name and any encryption overhead come out of that
-room, so the file itself must be a little smaller:
+Prints how many bytes the carrier has room for in each mode on a first line, and the same
+for a file hidden for a public key on a second line. The 16-byte nonce or salt, the frame,
+the file name and any encryption overhead come out of that room, so the file itself must be
+a little smaller:
 
 - **Standard mode:** the advised size, which is Standard mode's limit, with its own
   default method for the carrier (*DCT* for a JPEG or a camera RAW).
@@ -126,11 +136,20 @@ can't use the carrier, its reason takes the place of its number. Research mode's
 counts the built-in methods only. `--research` lets an extension's method count too, for a
 file only an extension takes, and loads the extensions to find it.
 
+The second line is the room for a file hidden for a [public key](#public-keys), whose frame
+stores a 32-byte key in place of the 16-byte salt. It counts the modes the first line
+counts, each 16 bytes smaller, or 0 with an extension's method that can't hold the key. It
+names a mode's method when that differs from the first line's. When a mode can't hide for
+a public key in this carrier, which its cover rules may decide for the key's frame alone,
+that mode's reason follows the sizes.
+
 ```text
 $ ciphst capacity cover.png
 LSB: 76 bytes in Standard mode (the advised size), 633 bytes in Research mode
+For a public key: 60 bytes in Standard mode, 617 bytes in Research mode
 $ ciphst capacity notes.md
 Zero-width characters: 2700 bytes in Research mode. Off in Standard mode: no recommended method for this carrier
+For a public key: 2684 bytes in Research mode
 ```
 
 The first is a 60 × 40 picture, and another picture of that size gives nearly the same
@@ -183,6 +202,44 @@ or keep it in a password manager before you hide with it.
 ```text
 $ ciphst passphrase
 sprinkled overtly anchovy t-shirt quarry unsaid
+```
+
+### `keygen`
+
+Makes a key pair for [public keys](#public-keys): it asks for a passphrase twice, saves the
+private key at `PATH` locked with it, and prints the public key. The passphrase must be
+Very strong, as a password in Standard mode, or Strong with `--research`. It never
+replaces a file: an existing `PATH` is refused before the passphrase is asked for.
+
+The public key goes to stdout and everything else to stderr, so
+`ciphst keygen me.cskey > me.pub` keeps the key alone in a file. `--public PATH` saves it in
+a `.cspub` file too. If that save fails, the private key is already saved, and the error
+says so: `ciphst pubkey` saves the public key once the problem is solved.
+
+```text
+$ ciphst keygen me.cskey --public me.cspub
+Passphrase:
+Repeat passphrase:
+ciphst1qyq5s4q2cmq24qhv5wvp6djvcj7lxc6dg6am0ge5zaluk5fzdua2yrvwrkhq7ad35yy
+Saved the private key to me.cskey
+Saved the public key to me.cspub
+Fingerprint: BD8B C23E CB17 E11E E4B1
+Read the fingerprint to anyone who sends you files, in person or by phone, so they can check that the public key they hold is yours
+Keep me.cskey and its passphrase safe. If you lose either one, files sent to this key can't be revealed by anyone
+```
+
+### `pubkey`
+
+Asks for the passphrase of the private key at `PATH`, then prints its public key and
+fingerprint, as `keygen` did. Use it when the public key is lost: the private key holds
+everything needed to make it again. `--public PATH` saves it in a `.cspub` file too.
+
+```text
+$ ciphst pubkey me.cskey
+Passphrase for me.cskey:
+ciphst1qyq5s4q2cmq24qhv5wvp6djvcj7lxc6dg6am0ge5zaluk5fzdua2yrvwrkhq7ad35yy
+Fingerprint: BD8B C23E CB17 E11E E4B1
+Read the fingerprint to anyone who sends you files, in person or by phone, so they can check that the public key they hold is yours
 ```
 
 ### Exit status
@@ -344,9 +401,9 @@ of detection, but it does not make hiding undetectable: statistical steganalysis
 find a payload, only less often.
 
 - **Recommended only:** carriers, methods and ciphers of the *Recommended* tier. Documents
-  and text are off. So is *No encryption*, which means a password is required. That
-  leaves the methods `lsb`, `dct` and `audio-lsb`, and the ciphers
-  `aes-256-gcm`, `chacha20-poly1305` and `xchacha20-poly1305`.
+  and text are off. So is *No encryption*, which means a password or a
+  [public key](#public-keys) is required. That leaves the methods `lsb`, `dct` and
+  `audio-lsb`, and the ciphers `aes-256-gcm`, `chacha20-poly1305` and `xchacha20-poly1305`.
 - **Covers that change by the hidden bits alone:**
   - Image LSB needs an 8-bit RGB or RGBA PNG, BMP or TIFF that it does not have to
     convert. That rules out JPEG, WebP and JPEG-compressed TIFF covers, greyscale,
@@ -402,6 +459,69 @@ ciphst hide photo.png report.pdf -o photo-2.png
 ciphst hide photo.png notes.txt -o photo-3.png --research --cipher none
 ciphst reveal photo-3.png --research --method lsb --cipher none
 ```
+
+## Public keys
+
+A file can be hidden for one person's public key instead of a password. Only the holder of
+the matching private key can reveal it, so nobody has to pass a password around. The
+[security model](security.md#public-keys) says what this protects and what it doesn't.
+
+**Make a key pair** once, as the person who will receive files:
+`ciphst keygen me.cskey --public me.cspub` (see [`keygen`](#keygen)).
+
+- `me.cskey` is your **private key**. It is locked with the passphrase you type twice, which
+  must be Very strong in Standard mode, as a password must. `ciphst passphrase` suggests
+  one.
+- `me.cspub` holds your **public key**, one line of text that starts with `ciphst1`. The
+  same line is printed, so you can also paste it. If you lose it, `ciphst pubkey me.cskey`
+  prints it again.
+
+**Share the public key** with anyone who should send you files: by email, in a chat or on a
+web page. It is no secret.
+
+**Check the fingerprint.** `keygen` prints a fingerprint of five groups of four hex digits,
+such as `BD8B C23E CB17 E11E E4B1`, and `hide -r` prints the fingerprint of the key it hides
+for. Before the first file, compare the two with the sender, in person or by phone.
+Whoever swaps the public key on its way to the sender can read every file hidden for it,
+and a matching fingerprint shows that the key is really yours.
+
+**Hide for someone** with `-r` and their public key, as text or as their `.cspub` file. No
+password is asked for:
+
+```bash
+ciphst hide cover.png report.pdf -o cover-3.png -r anna.cspub
+ciphst hide cover.png report.pdf -o cover-3.png -r ciphst1qyq5s4q2cmq24qhv5wvp6djvcj7lxc6dg6am0ge5zaluk5fzdua2yrvwrkhq7ad35yy
+```
+
+- `-r` doesn't go with `-e`, `--keyfile` or `--cipher none`. A public key always encrypts,
+  with the same ciphers as a password, and in Standard mode with the same rules.
+- The frame takes 16 bytes more than a password's, as the second line of
+  [`capacity`](#capacity) shows.
+- One file has one recipient, and you can't reveal it yourself, so keep the original.
+- The file doesn't show who hid it. Anyone who has a public key can hide a file for it.
+- A `--profile` works as with a password, and its cipher `none` gives way to the default
+  cipher, as with `-e`. Profiles never hold keys.
+
+**Reveal with your private key** with `-k`, which asks for its passphrase:
+
+```text
+$ ciphst reveal cover-3.png -d ./out -k me.cskey
+Passphrase for me.cskey:
+Revealed out/report.pdf
+```
+
+- A wrong passphrase stops with `Couldn't unlock me.cskey. The passphrase is wrong, or this
+  isn't a CipherStitch private key`, before anything else is tried.
+- When nothing is found, a hint names your key's fingerprint, so that you can ask the sender
+  which key they hid the file for.
+- Add `-e` when a file may have been hidden either for your key or with a password: both
+  are tried. A Research reveal (`--research --method … --cipher …`) with `-k` asks for no
+  password unless `-e` is given, and its cipher can't be `none`.
+
+**Keep the private key safe.** Nobody can recover a lost `.cskey` file or a forgotten
+passphrase, CipherStitch included, and every file hidden for that key is then lost. Keep a
+copy of the file somewhere safe, and keep it to yourself: whoever has it can try passphrases
+offline.
 
 ## Profiles
 
@@ -462,16 +582,19 @@ revealed = reveal_file("cover-2.png", Path("out"), password=password)
 Paths may be strings or `pathlib.Path` objects.
 
 - `hide_file(carrier_path, secret_path, output_path, password=None, *, research=False,
-  keyfile=None)` hides in Standard mode, which encrypts with AES-256-GCM and needs a very
-  strong password. A [keyfile](security.md#keyfiles) joins the password.
+  keyfile=None, recipient=None)` hides in Standard mode, which encrypts with AES-256-GCM and
+  needs a very strong password. A [keyfile](security.md#keyfiles) joins the password. A
+  `recipient` hides the file for that [public key](#public-keys) instead of a password: its
+  text (a string starting `ciphst1`) or the path of its `.cspub` file.
   With `research=True`, it encrypts when a password is given and stores a masked plain
   frame otherwise (see [Stored format](format.md#unencrypted)). The password must still
   be strong, as Research mode's `crypto.minpw` parameter asks by default. Pass other
   settings to `service.hide_options` to lower it. The method is chosen as on
   the command line.
-- `reveal_file(carrier_path, output_dir, password=None, *, keyfile=None)` saves the file
-  in `output_dir`, made if missing, and returns its path. Give the keyfile used to hide, if
-  any.
+- `reveal_file(carrier_path, output_dir, password=None, *, keyfile=None,
+  private_key=None, passphrase=None)` saves the file in `output_dir`, made if missing, and
+  returns its path. Give the keyfile used to hide, if any. A file hidden for a public key
+  reveals with the `private_key` file's path and its `passphrase`, which go together.
 - `capacity(carrier_path, *, research=False)` is a number `ciphst capacity` prints:
   Standard mode's advised size, or with `research=True` the capacity. The nonce or salt,
   the frame, the file name and the encryption overhead come out of it, so the file must
@@ -530,6 +653,10 @@ print(result.path, result.method, result.cipher)
 | `Off in the Research parameters …`                            | choose another cover, or allow it with the `limg.lossy` or `laud.depth` parameter |
 | `Payload is … over the advised … for this carrier`            | use a larger carrier or a smaller payload                       |
 | `Standard mode needs a very strong password …`                | use a few more uncommon words, or a passphrase from `ciphst passphrase` or the dice button |
+| `Couldn't reveal anything. It may be hidden for another key …` | ask the sender which fingerprint they hid it for, or add `-e` if it may have been hidden with a password |
+| `Couldn't unlock … The passphrase is wrong, …`                | type the private key's passphrase again, and check that the file is your `.cskey` |
+| `This isn't a CipherStitch public key …`, `… isn't a CipherStitch public key` | give the text that starts `ciphst1`, or the `.cspub` file |
+| `… is damaged and its checksum doesn't match`                 | a character changed or went missing. Ask the recipient to send the key again, or use their `.cspub` file |
 | `… already contains zero-width characters`                    | use another text as the carrier                                 |
 | `… uses an unsupported package layout`                        | save the DOCX again from a word processor, or use `--method whitespace` |
 | `… already exists in …`                                       | reveal into another directory, or move the existing file        |

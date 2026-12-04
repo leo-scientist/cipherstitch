@@ -1,7 +1,8 @@
-"""Command-line interface: ``ciphst hide|reveal|capacity|extensions|passphrase|keyfile``."""
+"""Command-line interface: ``ciphst hide|reveal|capacity|extensions|passphrase|keyfile``, and
+``keygen|pubkey`` from cli_keys.py, which also holds the prompts and the public-key options'
+helpers."""
 
 import argparse
-import getpass
 import importlib
 import sys
 import traceback
@@ -9,7 +10,15 @@ from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
-from cipherstitch import __version__, catalog, extension_loader, payload, service, standard
+from cipherstitch import (
+    __version__,
+    catalog,
+    cli_keys,
+    extension_loader,
+    payload,
+    service,
+    standard,
+)
 from cipherstitch.catalog import CarrierKind, CipherId, CipherKey, MethodId
 from cipherstitch.errors import (
     CapacityError,
@@ -28,7 +37,7 @@ from cipherstitch.params.settings import Settings
 
 _DESCRIPTION = (
     "Hide a file inside an image, a recording, a document or a text file, encrypted with a "
-    "password, and reveal it again."
+    "password or for someone's public key, and reveal it again."
 )
 _INTERRUPTED = 130  # the shell's code for a process stopped by Ctrl+C
 _METHODS = ", ".join(MethodId)
@@ -43,27 +52,14 @@ class _ResearchAllowsError(CipherStitchError):
         self.flags = flags
 
 
-def _prompt_password() -> str:
-    password = getpass.getpass("Password: ")
-
-    if not password:
-        raise CipherStitchError("Password must not be empty")
-
-    return password
-
-
-def _prompt_new_password() -> str:
-    password = _prompt_password()
-
-    if getpass.getpass("Repeat password: ") != password:
-        raise CipherStitchError("Passwords do not match")
-
-    return password
-
-
 def _cipher(args: argparse.Namespace) -> CipherKey:
-    """``--encrypt`` and ``--keyfile`` encrypt in Research mode too."""
-    encrypting = "--encrypt" if args.encrypt else "--keyfile" if args.keyfile else None
+    """``--encrypt``, ``--keyfile`` and ``--recipient`` encrypt in Research mode too."""
+    asking = (
+        ("--encrypt", args.encrypt),
+        ("--keyfile", args.keyfile),
+        ("--recipient", args.recipient),
+    )
+    encrypting = next((flag for flag, value in asking if value), None)
 
     if args.cipher is None:
         return catalog.DEFAULT_CIPHER if encrypting or not args.research else CipherId.NONE
@@ -130,8 +126,10 @@ def _with_profile(
         if (warning := profile.unknown_warning(loaded)) is not None:
             print(f"warning: {warning}", file=sys.stderr)
 
-    # -e and --keyfile ask to encrypt: a profile's "none" gives way to the default cipher.
-    asks = not is_reveal and (args.encrypt or args.keyfile is not None)
+    # -e, --keyfile and -r ask to encrypt: a profile's "none" gives way to the default cipher.
+    asks = not is_reveal and (
+        args.encrypt or args.keyfile is not None or args.recipient is not None
+    )
     wants_encryption = asks and loaded.cipher == CipherId.NONE
     cipher = args.cipher or (None if wants_encryption else loaded.cipher)
     chosen = {"method": args.method or loaded.method, "cipher": cipher}
@@ -139,7 +137,9 @@ def _with_profile(
     return argparse.Namespace(**{**vars(args), **chosen, "research": True}), loaded.settings
 
 
-def _hide_options(args: argparse.Namespace, settings: Settings) -> service.HideOptions:
+def _hide_options(
+    args: argparse.Namespace, settings: Settings, recipient: service.PublicKey | None
+) -> service.HideOptions:
     """A Standard refusal hints at ``--research`` only if Research mode's default parameters
     allow the same choices: they keep some of Standard's cover rules."""
     cipher = _cipher(args)
@@ -153,6 +153,7 @@ def _hide_options(args: argparse.Namespace, settings: Settings) -> service.HideO
             carrier=None if args.carrier is None else CarrierKind(args.carrier),
             is_research=is_research,
             settings=settings,
+            recipient=recipient,
         )
 
     try:
@@ -166,16 +167,18 @@ def _hide_options(args: argparse.Namespace, settings: Settings) -> service.HideO
         except CipherStitchError:
             raise exc from None
 
-        # Standard encrypts by default, Research only with -e.
-        flags = "--research" if args.cipher is not None else "--research -e"
+        # Standard encrypts by default, Research only with -e, --cipher or -r.
+        is_encrypting = args.cipher is not None or recipient is not None
+        flags = "--research" if is_encrypting else "--research -e"
         raise _ResearchAllowsError(str(exc), flags) from exc
 
 
 def _hide(args: argparse.Namespace) -> None:
+    recipient = cli_keys.recipient(args)
     _warn_about_failures(args)
     args, settings = _with_profile(args, is_reveal=False)
     _check_choices(args)
-    options = _hide_options(args, settings)
+    options = _hide_options(args, settings, recipient)
     hidden = service.read_payload(args.file)
     estimate = service.estimate(args.image, hidden.name, len(hidden.data), options)
 
@@ -188,8 +191,10 @@ def _hide(args: argparse.Namespace) -> None:
     if args.keyfile is not None:
         service.check_keyfile(args.keyfile)  # before the password is typed twice
 
-    if options.is_encrypted:
-        password = _prompt_new_password()
+    if recipient is not None:
+        cli_keys.tell_recipient(recipient)
+    elif options.is_encrypted:
+        password = cli_keys.ask_new_secret("Password")
         options = replace(options, password=password, keyfile=args.keyfile)
     else:
         print(
@@ -216,21 +221,39 @@ def _reveal(args: argparse.Namespace) -> None:
     args, settings = _with_profile(args, is_reveal=True)
     research = _research_reveal(args, settings)
     is_plain = research is not None and research.cipher == CipherId.NONE
+    has_key = args.private_key is not None
+    # A Research reveal with a cipher asks for the password, unless a private key replaces it.
     is_encrypted = (
-        args.encrypted or args.keyfile is not None or (research is not None and not is_plain)
+        args.encrypted
+        or args.keyfile is not None
+        or (research is not None and not is_plain and not has_key)
     )
     output_dir = _output_dir(args)
 
-    if args.keyfile is not None:
-        if is_plain:
-            raise CipherStitchError("--keyfile needs a cipher other than none")
+    for flag, is_given in (("--keyfile", args.keyfile is not None), ("--private-key", has_key)):
+        if is_given and is_plain:
+            raise CipherStitchError(f"{flag} needs a cipher other than none")
 
+    if args.keyfile is not None:
         service.check_keyfile(args.keyfile)  # before the password is typed
 
-    password = _prompt_password() if is_encrypted else None
-    result = service.reveal(
-        args.image, output_dir, password, research=research, keyfile=args.keyfile
-    )
+    private_key = cli_keys.unlock(args.private_key) if has_key else None
+    password = cli_keys.ask_secret("Password") if is_encrypted else None
+
+    try:
+        result = service.reveal(
+            args.image,
+            output_dir,
+            password,
+            research=research,
+            keyfile=args.keyfile,
+            private_key=private_key,
+        )
+    except NoHiddenDataError as exc:
+        if private_key is None or not payload.is_not_found(exc):
+            raise
+
+        raise cli_keys.KeyNotFoundError(exc, private_key) from exc
 
     if password and result.cipher == CipherId.NONE:
         print(
@@ -254,6 +277,14 @@ def _output_dir(args: argparse.Namespace) -> Path:
         raise CipherStitchError("The current folder no longer exists. Choose one with -d") from exc
 
 
+def _reveal_hints(args: argparse.Namespace, error: NoHiddenDataError) -> list[str]:
+    """After a reveal found nothing: the key's fingerprint, if one was used, then what else
+    the user may have to give."""
+    key_hint = cli_keys.key_hint(error)
+
+    return [_reveal_hint(args)] if key_hint is None else [key_hint, _reveal_hint(args)]
+
+
 def _reveal_hint(args: argparse.Namespace) -> str:
     if args.profile is not None:
         return "the method, cipher and profile must be the ones used for hiding"
@@ -267,7 +298,13 @@ def _reveal_hint(args: argparse.Namespace) -> str:
     research = "Reveal with --research and the same --method and --cipher"
 
     if not args.encrypted and args.keyfile is None:
-        return f"encrypted? Add -e to type the password. Hidden in Research mode? {research}"
+        ask = (
+            "hidden with a password? Add -e to type it"
+            if args.private_key is not None
+            else "encrypted? Add -e to type the password, or -k with your private key"
+        )
+
+        return f"{ask}. Hidden in Research mode? {research}"
 
     return f"hidden in Research mode? {research}"
 
@@ -297,10 +334,11 @@ def _research_reveal(args: argparse.Namespace, settings: Settings) -> service.Re
 
 
 def _capacity(args: argparse.Namespace) -> None:
-    """Both modes on one line, e.g. ``LSB: 8424 bytes in Standard mode (the advised size),
-    76895 bytes in Research mode``, or Research's number and why Standard mode can't use
-    the carrier. When neither can, Standard's error, as for a hide. Only ``--research`` lets
-    the extensions' methods count, which loads them."""
+    """Both modes on the first line, e.g. ``LSB: 8424 bytes in Standard mode (the advised
+    size), 76895 bytes in Research mode``, or Research's number and why Standard mode can't
+    use the carrier. When neither can, Standard's error, as for a hide. The second line is
+    the same for a public key (``cli_keys.key_room``). Only ``--research`` lets the
+    extensions' methods count, which loads them."""
     _warn_about_failures(args)
 
     def research_capacity() -> service.ModeCapacity:
@@ -317,6 +355,7 @@ def _capacity(args: argparse.Namespace) -> None:
         # Research mode knows the suffixes the extensions' methods add, Standard mode doesn't.
         reason = str(exc) if isinstance(exc, NotAvailableError) else f"{standard.OFF}: {exc}"
         print(f"{_method_name(in_research)}: {in_research.size} bytes in Research mode. {reason}")
+        print(cli_keys.key_room(args.image, None, in_research, with_extensions=args.research))
 
         return
 
@@ -330,6 +369,8 @@ def _capacity(args: argparse.Namespace) -> None:
     else:
         standard_with = f"{standard_size} with {_method_name(in_standard)} (the advised size)"
         print(f"{standard_with}, {research_size} with {_method_name(in_research)}")
+
+    print(cli_keys.key_room(args.image, in_standard, in_research, with_extensions=args.research))
 
 
 def _method_name(found: service.ModeCapacity) -> str:
@@ -456,6 +497,13 @@ def _build_parser() -> argparse.ArgumentParser:
         help="the keyfile used to hide, if any (asks for the password, as -e does)",
     )
     reveal.add_argument(
+        "-k",
+        "--private-key",
+        type=Path,
+        help="your private key (.cskey), for a file hidden for your public key. Asks for its "
+        "passphrase. With -e too, a password is tried as well",
+    )
+    reveal.add_argument(
         "--profile",
         type=Path,
         help=f"a {profile.SUFFIX} file with the Research parameters used to hide, and the "
@@ -466,7 +514,8 @@ def _build_parser() -> argparse.ArgumentParser:
     capacity = commands.add_parser(
         "capacity",
         help="show how many bytes a payload may take in a carrier, in Standard mode (the advised "
-        "size) and in Research mode (the capacity). The framing comes out of that room",
+        "size) and in Research mode (the capacity), then on a second line the same for a file "
+        "hidden for a public key. The framing comes out of that room",
     )
     capacity.add_argument(
         "image",
@@ -502,6 +551,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     keyfile.add_argument("path", type=Path, help="where to save the keyfile")
     keyfile.set_defaults(handler=_keyfile)
+    cli_keys.add_commands(commands)
 
     return parser
 
@@ -536,6 +586,14 @@ def _add_hide_arguments(hide: argparse.ArgumentParser) -> None:
         type=Path,
         help="a keyfile that joins the password (ciphst keyfile makes one). Encrypts, as -e "
         "does, and revealing then needs the same file, unchanged",
+    )
+    hide.add_argument(
+        "-r",
+        "--recipient",
+        metavar="KEY",
+        help="hide for someone's public key instead of a password: its text (ciphst1...) or "
+        "its .cspub file. Only their private key reveals the file. Not with -e, --keyfile or "
+        "--cipher none",
     )
     hide.add_argument(
         "--carrier",
@@ -585,7 +643,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     except NoHiddenDataError as exc:
         print(f"error: {exc}", file=sys.stderr)
         if payload.is_not_found(exc):  # not a payload found damaged
-            print(f"hint: {_reveal_hint(args)}", file=sys.stderr)
+            for hint in _reveal_hints(args, exc):
+                print(f"hint: {hint}", file=sys.stderr)
 
         return 1
     except (CipherStitchError, OSError) as exc:
@@ -599,10 +658,6 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         if isinstance(exc, ExtensionError) and exc.__cause__ is not None:
             traceback.print_exception(exc.__cause__, file=sys.stderr)  # for the extension's author
-
-        return 1
-    except EOFError:  # input closed at a password prompt
-        print("error: no password given", file=sys.stderr)
 
         return 1
     except KeyboardInterrupt:
