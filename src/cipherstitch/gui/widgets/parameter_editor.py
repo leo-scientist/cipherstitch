@@ -3,8 +3,7 @@ groups hiding or revealing reads, one row per parameter, the presets and the kin
 
 from dataclasses import dataclass
 
-from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QKeyEvent
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -32,6 +31,7 @@ from cipherstitch.gui.widgets.common import (
 from cipherstitch.gui.widgets.marquee_combo import MarqueeComboBox
 from cipherstitch.gui.widgets.parameter_rows import ParamRow, kind_tag
 from cipherstitch.gui.widgets.parameters import format_warning
+from cipherstitch.gui.widgets.sheet import Sheet
 from cipherstitch.gui.widgets.warning_list import WarningList
 from cipherstitch.hidden_text import has_hidden
 from cipherstitch.params.model import Group, Kind, Value, key
@@ -88,15 +88,13 @@ class _GroupItem(QWidget):
         set_icon(self.icon, self.group.icon, color, _ICON_SIZE)
 
 
-class ParameterEditor(QFrame):
+class ParameterEditor(Sheet):
     """Emits ``closed(Settings)`` when Done or Esc closes it: hiding reads the settings once,
     not at every step. A value the parameters cannot work with never gets in: the row goes
     back and the group says why."""
 
-    closed = Signal(object)
-
     def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
+        super().__init__("sliders-horizontal", "Research parameters", parent)
         self.setObjectName("parameterSheet")
         self._settings = Settings()
         self._groups: tuple[Group, ...] = ()
@@ -107,15 +105,11 @@ class ParameterEditor(QFrame):
         self._saved: list[tuple[str, Settings]] = []  # profiles used lately, by name
         self._presets: list[tuple[str, Settings]] = []  # what the menu offers, by name
 
-        self.subtitle = plain_label(role="muted")  # an extension's method or cipher, say
         self.presets = MarqueeComboBox()
         self.presets.setFixedWidth(_PRESETS_WIDTH)
         self.presets.activated.connect(self._on_preset)
         self.export = QPushButton("Export…")
         self.export.clicked.connect(self._on_export)
-        self.done = QPushButton("Done")
-        self.done.setProperty("variant", "primary")
-        self.done.clicked.connect(self._close)
         self.format_warning = WarningList()
         self.group_list = QListWidget()
         self.group_list.setObjectName("groupList")
@@ -135,7 +129,6 @@ class ParameterEditor(QFrame):
         layout.setSpacing(0)
         layout.addWidget(self._header())
         layout.addWidget(self._body(), 1)
-        self.hide()
 
     def show_for(self, scope: ParameterScope) -> None:
         """Open on the scope's groups and values."""
@@ -166,32 +159,10 @@ class ParameterEditor(QFrame):
     def settings(self) -> Settings:
         return self._settings
 
-    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 (Qt override)
-        """Esc closes the sheet: focus is inside it, so the key reaches it from any row."""
-        if event.key() == Qt.Key.Key_Escape and self.isVisible():
-            self._close()
-
-            return
-
-        super().keyPressEvent(event)
-
     # — layout —
 
     def _header(self) -> QWidget:
-        title = QWidget()
-        text = QVBoxLayout(title)
-        text.setContentsMargins(0, 0, 0, 0)
-        text.setSpacing(0)
-        text.addWidget(label("Research parameters", "sheetTitle"))
-        text.addWidget(self.subtitle)
-        top = QHBoxLayout()
-        top.setSpacing(12)
-        top.addWidget(icon_label("sliders-horizontal", theme.ACCENT, 22))
-        top.addWidget(title, 1)
-        top.addWidget(self.presets)
-        top.addWidget(self.export)
-        top.addWidget(self.done)
-
+        top = self.header_row(self.presets, self.export)
         legend = QGridLayout()  # the design's legend wraps after two of the three kinds
         legend.setHorizontalSpacing(16)
         legend.setVerticalSpacing(6)
@@ -344,9 +315,8 @@ class ParameterEditor(QFrame):
         self.presets.setCurrentIndex(current)
         self.presets.blockSignals(False)
 
-    def _close(self) -> None:
-        self.hide()
-        self.closed.emit(self._settings)
+    def _result(self) -> Settings:
+        return self._settings
 
     def _apply(self, settings: Settings) -> None:
         self._settings = settings

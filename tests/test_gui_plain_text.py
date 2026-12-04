@@ -10,15 +10,19 @@ pytest.importorskip("PySide6")
 
 from PySide6 import QtGui
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QWidget
+from PySide6.QtWidgets import QLabel, QLineEdit, QVBoxLayout, QWidget
 from pytestqt.qtbot import QtBot
 
 from cipherstitch import keyfiles, payload
 from cipherstitch.catalog import MethodId
 from cipherstitch.gui.main_window import MainWindow
 from cipherstitch.gui.widgets import keyfile as keyfile_widget
+from cipherstitch.gui.widgets.choice_cards import Choice, ChoiceCards
 from cipherstitch.gui.widgets.common import plain_tooltip
+from cipherstitch.gui.widgets.drop_card import DropCard
+from cipherstitch.gui.widgets.options import OptionPopover, OptionsLine, OptionsSheet, Token
 from cipherstitch.gui.widgets.result_card import ResultCard
+from cipherstitch.gui.widgets.steps import StepHeader
 
 from .conftest import ImageFactory
 from .gui_support import isolated_session, new_window
@@ -123,6 +127,38 @@ def test_tooltips_show_reasons_and_profile_names_as_written(
     assert row.meta.text() == f"{profile.name} · CONSTRAINT_HEIGHT 4"
     assert row.meta.toolTip() == plain_tooltip(row.meta.text())
     assert _rich_labels(window) == []
+
+
+def test_the_redesigns_widgets_show_file_names_as_written(qtbot: QtBot) -> None:
+    name = f"{MARKUP}harbour & co.png"
+    host = QWidget()
+    qtbot.addWidget(host)
+    layout = QVBoxLayout(host)
+    step = StepHeader(1, name)
+    step.set_note(name)
+    choices = [Choice("a", "key", name, name), Choice("b", "key", "Other", name)]
+    line = OptionsLine()
+    line.set_tokens([Token("save", "floppy-disk", name, f"{MARKUP}Save as")])
+
+    for widget in (step, DropCard("file-plus", name, name), ChoiceCards(choices), line):
+        layout.addWidget(widget)
+
+    sheet = OptionsSheet(host)
+    sheet.add_row("save", "Save as", QLineEdit(name))
+    sheet.show_for(f"{name} → {name}", None)
+    token = line.button("save")
+
+    assert token.text() == name.replace("&", "&&")  # shown with its "&", no shortcut
+    assert token.accessibleName() == f"{MARKUP}Save as: {name}"
+    assert token.toolTip() == plain_tooltip(f"{MARKUP}Save as")
+    assert sheet.subtitle.text() == f"{name} → {name}"
+
+    popover = OptionPopover(host)
+    popover.open_for(token, "floppy-disk", name, name, None)
+
+    assert popover.title.text() == name
+    assert _rich_labels(host) == []
+    assert _rich_labels(popover) == []
 
 
 @pytest.mark.parametrize(

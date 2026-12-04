@@ -114,7 +114,7 @@ QFrame[role="strengthSegment"] { background: #3f424d; border-radius: 1px; min-he
 QFrame[role="strengthSegment"][filled="true"] { background: #9184d9; }
 
 /* — picker popover (QFrame, Qt.Popup) — */
-QFrame#pickerPopover { background: #232532; border: 1px solid #595d6c; border-radius: 14px; }
+QFrame#pickerPopover, QFrame#optionPopover { background: #232532; border: 1px solid #595d6c; border-radius: 14px; }
 QListWidget#pickerList { background: transparent; border: 0; outline: 0; }
 QListWidget#pickerList::item { border-radius: 6px; padding: 6px 8px; }
 QListWidget#pickerList::item:hover    { background: #292b31; }
@@ -132,7 +132,7 @@ QFrame#dropZone { border: 2px dashed #595d6c; border-radius: 14px; background: t
 QFrame#dropZone[active="true"] { border-color: #9184d9; background: #2b2741; }
 
 /* — Research parameters sheet: header on bg, groups on surface, the group's rows on bg — */
-QFrame#parameterSheet { background: #161826; }
+QFrame#parameterSheet, QFrame#optionsSheet { background: #161826; }
 QLabel[role="sheetTitle"] { font-size: 15px; font-weight: 500; }
 QLabel[role="code"] { font-family: "Menlo", "Consolas", monospace; font-size: 11px; color: #b2b6ca; }
 QWidget#sheetBody, QWidget#groupPanel { background: #232532; }
@@ -153,9 +153,53 @@ QPushButton#toggleSwitch {
 }
 QPushButton#toggleSwitch:hover, QPushButton#toggleSwitch:pressed, QPushButton#toggleSwitch:checked { background: transparent; }
 
+/* — form steps: a numbered circle (a check once answered), the title, a small link — */
+QLabel[role="stepNumber"] {
+  background: #3f424d; border-radius: 10px; font-size: 11px; qproperty-alignment: AlignCenter;
+  min-width: 20px; max-width: 20px; min-height: 20px; max-height: 20px;
+}
+QLabel[role="stepNumber"][done="true"] { background: #2b2741; color: #9184d9; }
+QLabel[role="stepTitle"] { font-size: 14px; font-weight: 500; }
+QPushButton[variant="link"] { color: #9184d9; border-color: transparent; padding: 2px 4px; font-size: 12px; }
+QPushButton[variant="link"]:hover { background: #232338; }
+QPushButton[variant="link"]:disabled { color: #595d6c; }
+
+/* — drop card: a file step's empty state, a QPushButton with an icon and two lines — */
+QPushButton#dropCard { border: 1.5px dashed #595d6c; border-radius: 8px; font-weight: 400; }
+QPushButton#dropCard:hover { border-color: #5d5294; background: #292b31; }
+
+/* — choice cards: checkable QPushButtons in an exclusive group — */
+QPushButton[choice="true"] { background: #232532; border: 1px solid #383946; border-radius: 8px; font-weight: 400; }
+QPushButton[choice="true"]:checked { border-color: #9184d9; background: #2b2741; }
+QLabel[role="choiceTitle"] { font-size: 13px; color: #b2b6ca; }
+QLabel[role="choiceTitle"][checked="true"] { color: #e9e9ed; }
+
+/* — Options line: a token per option's value; a token opens its popover — */
+QFrame#optionsLine { border: 1px solid #383946; border-radius: 8px; }
+QPushButton[role="token"] {
+  background: #292b31; border: 1px solid transparent; border-radius: 6px;
+  padding: 3px 8px; font-size: 12px; font-weight: 400;
+}
+QPushButton[role="token"]:hover { border-color: #75798c; }
+QPushButton[role="token"][open="true"] { border-color: #9184d9; }
+QPushButton[role="token"][warn="true"] { background: #2b2741; color: #d2cefd; }
+
+/* — option popover (QFrame, Qt.Popup, painted as the picker's) and the Options sheet — */
+QLabel[role="popoverTitle"] { font-size: 13px; font-weight: 500; }
+QPushButton#popoverClose { border-color: transparent; min-width: 26px; max-width: 26px; min-height: 26px; max-height: 26px; }
+QFrame#popoverRule { background: #383946; border: 0; min-height: 1px; max-height: 1px; }
+QScrollArea#optionRows { background: transparent; border: 0; border-top: 1px solid #383946; }
+QFrame#optionsSheet QLabel[role="sheetTitle"] { font-size: 16px; }
+QScrollArea#optionRows > QWidget > QWidget { background: transparent; }
+
+/* — Research banner under the header — */
+QFrame#researchBanner { background: #2b2741; border-radius: 8px; }
+QFrame#researchBanner QLabel { color: #d2cefd; font-size: 12px; }
+
 /* — keyboard focus on buttons: the inputs' focus colour on the border, no dotted frame. A button
    without a border, or with that border already (the primary one), shows its hover look or the
-   colour in its text. After the buttons' own rules: an id outranks a pseudo-class. — */
+   colour in its text; a checked choice card, whose border has that colour, a lighter one. After
+   the buttons' own rules: an id outranks a pseudo-class. — */
 QPushButton:focus { outline: none; border-color: #9184d9; }
 QPushButton#pickerField:focus { border-color: #9184d9; }
 QPushButton[variant="primary"]:focus { background: #25253c; }
@@ -163,6 +207,8 @@ QFrame#seg QPushButton:focus { background: #252734; }
 QPushButton#researchSwitch:focus { background: #292b31; }
 QPushButton#resetButton:focus { background: #252734; }
 QPushButton#toggleSwitch:focus { color: #9184d9; }
+QPushButton#dropCard:focus, QPushButton#popoverClose:focus { border-color: #9184d9; }
+QPushButton[choice="true"]:checked:focus { border-color: #d2cefd; }
 
 QToolTip { background: #232532; color: #e9e9ed; border: 1px solid #595d6c; border-radius: 6px; padding: 6px 8px; }
 QScrollBar:vertical { background: transparent; width: 8px; }

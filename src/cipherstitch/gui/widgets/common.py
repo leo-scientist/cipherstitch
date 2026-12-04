@@ -5,7 +5,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from PySide6 import QtGui
-from PySide6.QtCore import QStandardPaths, Qt
+from PySide6.QtCore import QSize, QStandardPaths, Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QGridLayout,
@@ -152,6 +152,24 @@ def icon_label(name: str, color: str = theme.TEXT, size: int = 16) -> QLabel:
 
 def set_icon(widget: QLabel, name: str, color: str = theme.TEXT, size: int = 16) -> None:
     widget.setPixmap(theme.pixmap(name, color, size))
+
+
+def transparent_for_mouse[W: QWidget](widget: W) -> W:
+    """``widget`` drawn inside a button, which takes its clicks."""
+    widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+
+    return widget
+
+
+class CardButton(QPushButton):
+    """A button drawn by the widgets in its layout (icon and lines of text), sized by that
+    layout: a button's own size hints count only its text, which is empty."""
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt override)
+        return QWidget.sizeHint(self)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 (Qt override)
+        return QWidget.minimumSizeHint(self)
 
 
 def icon_button(name: str, on_click: Callable[[], None], text: str) -> QPushButton:

@@ -35,6 +35,7 @@ from cipherstitch.gui.widgets.common import (
     plain_label,
     plain_tooltip,
     tier_tag,
+    transparent_for_mouse,
 )
 
 _POPOVER_GAP = 6
@@ -69,25 +70,42 @@ class Option(Protocol):
     def extension(self) -> str | None: ...
 
 
-def _transparent(widget: QWidget) -> QWidget:
-    widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-
-    return widget
-
-
-def popover_position(field: QRect, size: QSize, screen: QRect) -> QPoint:
-    """Where a popover of ``size`` goes for ``field`` (both in global coordinates): under it,
-    or above it when the screen has no room below, and never past the screen's edges. A
-    ``Qt.Popup`` is shown where it is put."""
+def popover_position(
+    field: QRect,
+    size: QSize,
+    screen: QRect,
+    *,
+    prefers_above: bool = False,
+    gap: int = _POPOVER_GAP,
+) -> QPoint:
+    """Where a popover of ``size`` goes for ``field`` (both in global coordinates), ``gap``
+    pixels away: under it, or above it when the screen has no room below, and never past the
+    screen's edges. A ``Qt.Popup`` is shown where it is put. ``prefers_above`` tries above
+    first, for a field at the bottom of the form."""
     x = max(screen.left(), min(field.left(), screen.left() + screen.width() - size.width()))
     bottom = screen.top() + screen.height()
-    y = field.top() + field.height() + _POPOVER_GAP
+    above = field.top() - gap - size.height()
+
+    if prefers_above and above >= screen.top():
+        return QPoint(x, above)
+
+    y = field.top() + field.height() + gap
 
     if y + size.height() > bottom:
-        above = field.top() - _POPOVER_GAP - size.height()
         y = above if above >= screen.top() else max(screen.top(), bottom - size.height())
 
     return QPoint(x, y)
+
+
+def paint_popover(widget: QWidget) -> None:
+    """The rounded card of a popover: translucent top-level windows ignore stylesheet
+    backgrounds."""
+    painter = QPainter(widget)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QPen(QColor(theme.BORDER_STRONG), 1))
+    painter.setBrush(QColor(theme.SURFACE))
+    radius = theme.POPOVER_RADIUS
+    painter.drawRoundedRect(QRectF(widget.rect()).adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
 
 
 class PickerField[T: Option](QPushButton):
@@ -112,10 +130,10 @@ class PickerField[T: Option](QPushButton):
         row = QHBoxLayout(self)
         row.setContentsMargins(10, 6, 10, 6)
         row.setSpacing(10)
-        row.addWidget(_transparent(icon_label(icon_name, theme.ACCENT)))
-        row.addWidget(_transparent(self._name), 1)
+        row.addWidget(transparent_for_mouse(icon_label(icon_name, theme.ACCENT)))
+        row.addWidget(transparent_for_mouse(self._name), 1)
         row.addLayout(self._tag_slot)
-        row.addWidget(_transparent(icon_label("caret-up-down", theme.MUTED, 14)))
+        row.addWidget(transparent_for_mouse(icon_label("caret-up-down", theme.MUTED, 14)))
         self.popover: PickerPopover[T] = PickerPopover(footnote, self)
         self.clicked.connect(self._open_popover)
         self._show(current)
@@ -132,7 +150,7 @@ class PickerField[T: Option](QPushButton):
         self._name.setText(option.name)
         self.setAccessibleName(option.name)  # the button's own text is empty
         clear_layout(self._tag_slot)
-        self._tag_slot.addWidget(_transparent(tier_tag(option.tier)))
+        self._tag_slot.addWidget(transparent_for_mouse(tier_tag(option.tier)))
 
     def _open_popover(self) -> None:
         self.popover.setFixedWidth(self.width())
@@ -238,13 +256,7 @@ class PickerPopover[T: Option](QFrame):
         self.list.setFocus()  # arrow keys move through the options, Return picks one
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt override)
-        # Translucent top-level windows ignore stylesheet backgrounds, so paint the rounded card.
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(QColor(theme.BORDER_STRONG), 1))
-        painter.setBrush(QColor(theme.SURFACE))
-        radius = theme.POPOVER_RADIUS
-        painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
+        paint_popover(self)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 (Qt override)
         item = self.list.currentItem()
