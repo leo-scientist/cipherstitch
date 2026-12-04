@@ -26,6 +26,11 @@ class StreamChannel[Output](ABC):
     def read(self, prefix_size: int, size: int, seed: bytes | None) -> bytes:
         return self._stored[prefix_size : prefix_size + size]
 
+    def read_prefix(self, size: int) -> bytes:
+        """The prefix a write with a prefix of ``size`` bytes stored: the stream starts with
+        it, whatever its size (container.PrefixReader)."""
+        return self.read(0, size, None)
+
     def write(self, prefix: bytes, body: bytes, seed: bytes | None) -> Output:
         available = self.capacity(len(prefix))
 

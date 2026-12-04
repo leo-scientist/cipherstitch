@@ -21,11 +21,13 @@ import numpy.typing as npt
 
 from cipherstitch.container import SEQUENTIAL_SEED
 from cipherstitch.errors import CapacityError
-from cipherstitch.methods import stc, ternary
+from cipherstitch.methods import layer_costs, stc, ternary
 from cipherstitch.methods.feistel import ROUNDS, UNKEYED_SEED, Permutation, golden_multiplier
 from cipherstitch.methods.slots import to_bits
 
 LEAD_BYTES = 16  # holds the salt
+# Holds a recipient frame's 32-byte key: a code of 256 bits over the same LEAD_UNITS.
+WIDE_LEAD_BYTES = 32
 HEAD_BYTES = 64  # the largest sealed header (AES-CBC + HMAC, Fernet)
 LEAD_UNITS = 16384
 HEAD_UNITS = 65536
@@ -36,15 +38,13 @@ MAX_FILL_PERCENT = 80
 KEPT_PER_BIT = 10
 
 Indices = npt.NDArray[np.int64]
-Values = npt.NDArray[np.integer]
+Values = layer_costs.Values
 Costs = stc.Costs
-Ups = npt.NDArray[np.bool_]
-Tilts = npt.NDArray[np.int8]
+Ups = layer_costs.Ups
+Tilts = layer_costs.Tilts
 Steps = tuple[Indices, Ups]  # the values to step, and which of them step up
 TiltsAt = Callable[[Indices], Tilts]
-# The costs of the steps that flip and keep the second bit of some values, given what a step
-# of each costs either way and their tilts.
-PlaneCosts = Callable[[Values, Costs, Tilts], tuple[Costs, Costs]]
+PlaneCosts = layer_costs.PlaneCosts
 
 # A tail's split: the share of its bits in the second bits, in 1/SPLIT_SCALE.
 SPLIT_SCALE = 1 << 16
@@ -57,9 +57,6 @@ _FIELDS = struct.Struct(">IH")  # a stream's length and its tail's split
 _HEAD_SIZE = _FIELDS.size + HEAD_BYTES
 _HEAD_BITS = 8 * _HEAD_SIZE
 _CHUNK = 1 << 17
-_LAMBDA_SAMPLE = 1 << 16  # units the first layer's λ is solved on: it only shapes its costs
-_COST_CAP = 1e30  # stands in for an infinite cost where λ multiplies it
-_EXPONENT_CAP = 128.0  # e^(−128) is 0 in float32
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,6 +106,13 @@ class _InSequence:
 StreamOrder = Permutation | _InSequence
 
 
+def lead_bytes(prefix_size: int) -> int:
+    """The size of the lead that holds a prefix of ``prefix_size`` bytes: :data:`LEAD_BYTES`
+    for up to 16 bytes, :data:`WIDE_LEAD_BYTES` for 17 to 32 (docs/format.md#trellis-channels).
+    A shorter prefix is padded with random bytes, and no lead holds a longer one."""
+    return LEAD_BYTES if prefix_size <= LEAD_BYTES else WIDE_LEAD_BYTES
+
+
 @dataclass(frozen=True, slots=True)
 class Regions:
     """Where the lead and the streams live among ``count`` units."""
@@ -147,8 +151,10 @@ class Regions:
     def lead_indices(self) -> Indices:
         return self.indices(np.arange(self.lead))
 
-    def lead_layout(self) -> stc.Layout:
-        return self._layout(self.lead, 8 * LEAD_BYTES)
+    def lead_layout(self, size: int = LEAD_BYTES) -> stc.Layout:
+        """The code of a lead of ``size`` bytes, :data:`LEAD_BYTES` or
+        :data:`WIDE_LEAD_BYTES`, over the same units."""
+        return self._layout(self.lead, 8 * size)
 
     def head_layout(self) -> stc.Layout:
         return self._layout(self.head, _HEAD_BITS)
@@ -185,6 +191,7 @@ class Units:
         self.values = values
         self.regions = regions
         self._heads: dict[bytes, tuple[StreamOrder, bytes]] = {}
+        self._leads: dict[int, bytes] = {}
 
     def head_indices(self, order: StreamOrder) -> Indices:
         return self.regions.indices(self.regions.lead + order.at(np.arange(self.regions.head)))
@@ -210,11 +217,19 @@ class Units:
     def tail_indices(self, order: StreamOrder, positions: Indices) -> Indices:
         return self.regions.indices(self.regions.lead + order.at(self.regions.head + positions))
 
-    @cached_property
+    @property
     def lead(self) -> bytes:
-        values = self.values[self.regions.lead_indices()]
+        return self.lead_of(LEAD_BYTES)
 
-        return _decode(values, self.regions.lead_layout(), self.regions.code_split(EVEN_SPLIT))
+    def lead_of(self, size: int) -> bytes:
+        """The lead read as a code of ``size`` bytes (:meth:`Regions.lead_layout`). Cached:
+        reveal reads it more than once."""
+        if size not in self._leads:
+            values = self.values[self.regions.lead_indices()]
+            split = self.regions.code_split(EVEN_SPLIT)
+            self._leads[size] = _decode(values, self.regions.lead_layout(size), split)
+
+        return self._leads[size]
 
     def stream(self, seed: bytes, size: int) -> bytes:
         """Up to ``size`` data bytes of the stream in the order of ``seed``; none if its length
@@ -247,8 +262,9 @@ class Units:
 
 
 class TrellisChannel[Output](ABC):
-    """A :class:`cipherstitch.container.Channel`. The lead (units ``0 … R − 1``) holds the
-    prefix; each body stream, ``u32 length ‖ u16 split ‖ data``, lives in units ``R …`` in
+    """A :class:`cipherstitch.container.Channel` and ``PrefixReader``. The lead (units
+    ``0 … R − 1``) holds the prefix, as a code of 16 or 32 bytes (:func:`lead_bytes`); each
+    body stream, ``u32 length ‖ u16 split ‖ data``, lives in units ``R …`` in
     the order of its seed. Header reads decode only the lead and a stream's head. Writing
     reads the result back."""
 
@@ -258,6 +274,7 @@ class TrellisChannel[Output](ABC):
         self._path = path
         self._writer = config.writer
         self.regions = Regions.of(value_count, config.format)
+        self._spanned_leads: dict[int, bool] = {}
 
     @property
     def unit_count(self) -> int:
@@ -270,48 +287,59 @@ class TrellisChannel[Output](ABC):
         return int(np.count_nonzero(self._counted()))
 
     def capacity(self, prefix_size: int) -> int:
-        if not self.regions.holds_data or not self._holds_lead_and_head:
+        if not self._has_room(prefix_size):
             return 0
 
         fill = self._writer.fill_percent
         bits = min(self._stream_counted * fill // 100, _HEAD_BITS + self.regions.tail)
 
-        return max(LEAD_BYTES - prefix_size, 0) + max(bits // 8 - _FIELDS.size, 0)
+        return lead_bytes(prefix_size) - prefix_size + max(bits // 8 - _FIELDS.size, 0)
 
     def stored_limit(self, prefix_size: int) -> int:
         """Depends only on the number of values, which embedding never changes."""
-        if not self.regions.holds_data:
+        if not self._has_lead(prefix_size):
             return 0
 
-        return max(LEAD_BYTES - prefix_size, 0) + self.regions.stream_limit
+        return lead_bytes(prefix_size) - prefix_size + self.regions.stream_limit
 
     def read(self, prefix_size: int, size: int, seed: bytes | None) -> bytes:
-        if not self.regions.holds_data:
+        if not self._has_lead(prefix_size):
             return b""
 
         if seed is not None:
             return self._units.stream(seed, size)
 
+        lead_size = lead_bytes(prefix_size)
         stop = prefix_size + size
-        data = self._units.lead
+        data = self._units.lead_of(lead_size)
 
-        if stop > LEAD_BYTES:
-            data += self._units.stream(UNKEYED_SEED, stop - LEAD_BYTES)
+        if stop > lead_size:
+            data += self._units.stream(UNKEYED_SEED, stop - lead_size)
 
         return data[prefix_size:stop]
+
+    def read_prefix(self, size: int) -> bytes:
+        """The prefix a write with a prefix of ``size`` bytes stored, read from the lead that
+        holds it (container.PrefixReader). ``read(0, size, None)`` reads the 16-byte lead and
+        the public stream after it."""
+        if not self._has_lead(size):
+            return b""
+
+        return self._units.lead_of(lead_bytes(size))[:size]
 
     def write(self, prefix: bytes, body: bytes, seed: bytes | None) -> Output:
         available = self.capacity(len(prefix))
 
         # Without room for the lead and a head (a capacity of 0) nothing fits, the prefix neither.
-        if len(prefix) > LEAD_BYTES or not self.capacity(0) or len(body) > available:
+        if not self._has_room(len(prefix)) or len(body) > available:
             raise CapacityError(
                 f"Payload is {len(body)} bytes, this carrier holds at most {available}"
             )
 
         if seed is None:
             data = prefix + body
-            lead, stream, seed = data[:LEAD_BYTES], data[LEAD_BYTES:], UNKEYED_SEED
+            lead_size = lead_bytes(len(prefix))
+            lead, stream, seed = data[:lead_size], data[lead_size:], UNKEYED_SEED
             has_stream = bool(stream)
         else:
             lead, stream, has_stream = prefix, body, True
@@ -354,7 +382,7 @@ class TrellisChannel[Output](ABC):
         """The message bits per unit of the codes that store ``lead`` and ``stream``. Costs
         that depend on the payload (MiPOD's) spread it over the carrier at this rate: the codes
         change only their own units, and a short stream's tail spans few of them."""
-        layouts = [self.regions.lead_layout()] if lead else []
+        layouts = [self.regions.lead_layout(lead_bytes(len(lead)))] if lead else []
 
         if stream is not None:
             layouts.append(self.regions.head_layout())
@@ -423,21 +451,36 @@ class TrellisChannel[Output](ABC):
 
         return int(np.count_nonzero(counted)) - int(np.count_nonzero(lead))
 
+    def _has_lead(self, prefix_size: int) -> bool:
+        """Whether the carrier has a lead for a prefix of ``prefix_size`` bytes, at most
+        :data:`WIDE_LEAD_BYTES`, and room for streams."""
+        return self.regions.holds_data and prefix_size <= WIDE_LEAD_BYTES
+
+    def _has_room(self, prefix_size: int) -> bool:
+        """Whether a write can store a prefix of ``prefix_size`` bytes: the lead that holds it
+        and a stream's head, which every write codes whatever the payload, can take any
+        message (:meth:`_holds_head`, :meth:`_spans_lead`)."""
+        return (
+            self._has_lead(prefix_size)
+            and self._holds_head
+            and self._spans_lead(lead_bytes(prefix_size))
+        )
+
     @cached_property
-    def _holds_lead_and_head(self) -> bool:
-        """Whether the lead and a stream's head, which every write codes whatever the payload,
-        can take any message on the values that can take a bit (:meth:`_carriers`). Values at
-        an end of the range, a white band for one, can leave too few, or none where some rows
-        of a code need them, and then every write fails, an empty one too. A cover whose
-        values can all take a bit always can. A sequential order takes the head right after
-        the lead, a public one from all over the stream. So does a keyed one, whose key isn't
-        known here: the public head stands for it, and the stream must hold a carrier per bit
-        of the head's code in the head's share of it (with ternary coding, two per bit of the
-        second bits, below which a short write failed on nearly every try)."""
+    def _holds_head(self) -> bool:
+        """Whether a stream's head can take any message on the values that can take a bit
+        (:meth:`_carriers`). Values at an end of the range, a white band for one, can leave
+        too few, or none where some rows of a code need them, and then every write fails, an
+        empty one too. A cover whose values can all take a bit always can. A sequential order
+        takes the head right after the lead, a public one from all over the stream. So does a
+        keyed one, whose key isn't known here: the public head stands for it, and the stream
+        must hold a carrier per bit of the head's code in the head's share of it (with ternary
+        coding, two per bit of the second bits, below which a short write failed on nearly
+        every try)."""
         regions, units = self.regions, self._units
         lead = units.values[regions.lead_indices()]
         heads = (units.head_indices(_InSequence()), units.head_indices(regions.order(UNKEYED_SEED)))
-        lead_layout, head_layout = regions.lead_layout(), regions.head_layout()
+        head_layout = regions.head_layout()
         chunks = (units.values[i : i + _CHUNK] for i in range(0, units.values.size, _CHUNK))
         everywhere = sum(int(np.count_nonzero(self._carriers(chunk))) for chunk in chunks)
         stream = everywhere - int(np.count_nonzero(self._carriers(lead)))
@@ -446,11 +489,19 @@ class TrellisChannel[Output](ABC):
             regions.count - regions.lead
         )
 
-        return (
-            is_dense_enough
-            and self._spans(lead, lead_layout)
-            and all(self._spans(units.values[indices], head_layout) for indices in heads)
+        return is_dense_enough and all(
+            self._spans(units.values[indices], head_layout) for indices in heads
         )
+
+    def _spans_lead(self, size: int) -> bool:
+        """Whether the lead of ``size`` bytes can take any message, as :meth:`_holds_head`
+        asks of the head. A lead of :data:`WIDE_LEAD_BYTES` codes twice the bits over the same
+        units, so it needs about twice the values that can take a bit there. Cached by size."""
+        if size not in self._spanned_leads:
+            lead = self._units.values[self.regions.lead_indices()]
+            self._spanned_leads[size] = self._spans(lead, self.regions.lead_layout(size))
+
+        return self._spanned_leads[size]
 
     def _spans(self, values: Values, layout: stc.Layout) -> bool:
         """Whether the code of ``layout`` over ``values`` can take any message. With ternary
@@ -509,8 +560,9 @@ def plane_layouts(layout: stc.Layout, split: int) -> tuple[stc.Layout, stc.Layou
 
 def _embed_lead(units: Units, costs: Costs, lead: bytes, layers: _Layers) -> Steps:
     indices = units.regions.lead_indices()
-    padded = lead + os.urandom(LEAD_BYTES - len(lead))
-    layout = units.regions.lead_layout()
+    size = lead_bytes(len(lead))
+    padded = lead + os.urandom(size - len(lead))
+    layout = units.regions.lead_layout(size)
     inputs = (units.values[indices], costs[indices], layers.tilts_at(indices))
     split = units.regions.code_split(EVEN_SPLIT)
     positions, ups = _solve(*inputs, layers, layout, padded, split)
@@ -562,7 +614,7 @@ def _tail_split(
     tail_split = EVEN_SPLIT
 
     if split.is_ideal:
-        sample = _lambda_sample(*inputs, plane_costs)
+        sample = layer_costs.lambda_sample(*inputs, plane_costs)
         tail_split = _ideal_split(sample, bits, inputs[0].size)
 
     return min(tail_split + split.shift, SPLIT_SCALE - 1)
@@ -611,7 +663,7 @@ def _solve(
         kept = stc.embed(layout, parities, units, unit_costs, wanted)
         positions = kept.astype(np.int64)
         odd = (values[kept] & 1).astype(bool)
-        ups = _parity_ups(odd, cheaper[np.searchsorted(units, kept)])
+        ups = layer_costs.parity_ups(odd, cheaper[np.searchsorted(units, kept)])
     else:
         second, parity = plane_layouts(layout, split)
         flipped = _first_layer(values, costs, tilts, layers, second, wanted, layout.message_bits)
@@ -619,7 +671,7 @@ def _solve(
         parities = odd.astype(np.uint8)
         parities[flipped] ^= 1
 
-        for part, _flip, keep in _plane_chunks(values, costs, tilts, layers.plane_costs):
+        for part, _flip, keep in layer_costs.plane_chunks(values, costs, tilts, layers.plane_costs):
             costs[part] = keep
 
         costs[flipped] = np.inf  # stepped already
@@ -648,8 +700,8 @@ def _first_layer(
 ) -> stc.Units:
     """A ternary code's first layer: the positions whose second bits it flips so that they
     spell the first bits of ``wanted``, as many as ``second`` holds, at
-    :func:`_first_layer_costs` for a message of ``bits``."""
-    first_costs = _first_layer_costs(values, costs, tilts, layers.plane_costs, bits)
+    :func:`layer_costs.first_layer_costs` for a message of ``bits``."""
+    first_costs = layer_costs.first_layer_costs(values, costs, tilts, layers.plane_costs, bits)
     units, unit_costs = _changeable(second, first_costs, layers.kept_per_bit)
     del first_costs
 
@@ -660,72 +712,11 @@ def _parity_units(
     values: Values, costs: Costs, tilts: Tilts, layers: _Layers, layout: stc.Layout
 ) -> tuple[stc.Units, Costs, Tilts]:
     """The units a binary code's search steps over, their costs, and which of their steps is
-    the cheaper (:func:`_cheaper_steps`, which overwrites ``costs``)."""
-    cheaper = _cheaper_steps(values, costs, tilts, layers.plane_costs)
+    the cheaper (:func:`layer_costs.cheaper_steps`, which overwrites ``costs``)."""
+    cheaper = layer_costs.cheaper_steps(values, costs, tilts, layers.plane_costs)
     units, unit_costs = _changeable(layout, costs, layers.kept_per_bit)
 
     return units, unit_costs, cheaper[units]
-
-
-def _cheaper_steps(values: Values, costs: Costs, tilts: Tilts, plane_costs: PlaneCosts) -> Tilts:
-    """Overwrites ``costs`` with the cost of each value's cheaper step, either of which flips
-    its parity, and gives which step that is: 1 the one that flips the second bit, −1 the one
-    that keeps it, 0 for a tie. A step beyond the range costs infinity, so the other is the
-    cheaper there."""
-    cheaper = np.empty(values.size, dtype=np.int8)
-
-    for part, flip, keep in _plane_chunks(values, costs, tilts, plane_costs):
-        cheaper[part] = np.less(flip, keep).view(np.int8) - np.greater(flip, keep).view(np.int8)
-        costs[part] = np.minimum(flip, keep)
-
-    return cheaper
-
-
-def _parity_ups(odd: npt.NDArray[np.bool_], cheaper: Tilts) -> Ups:
-    """Which of the values a binary code steps go up: those whose cheaper step is up, and at
-    random where both cost the same, as in LSB matching. A fixed choice would step every
-    even value down and every odd one up under symmetric costs. The step that flips the
-    second bit is up from an odd value."""
-    flips = np.where(cheaper == 0, _coin_flips(cheaper.size), cheaper > 0)
-
-    return np.equal(flips, odd)
-
-
-def _coin_flips(count: int) -> npt.NDArray[np.bool_]:
-    random = np.frombuffer(os.urandom(-(-count // 8)), dtype=np.uint8)
-
-    return np.unpackbits(random, count=count).astype(bool)
-
-
-def _plane_chunks(
-    values: Values, costs: Costs, tilts: Tilts, plane_costs: PlaneCosts
-) -> Iterator[tuple[slice, Costs, Costs]]:
-    """:data:`PlaneCosts` chunk by chunk: a tail's arrays are the largest the writer holds."""
-    for start in range(0, values.size, _CHUNK):
-        part = slice(start, start + _CHUNK)
-        yield part, *plane_costs(values[part], costs[part], tilts[part])
-
-
-def _first_layer_costs(
-    values: Values, costs: Costs, tilts: Tilts, plane_costs: PlaneCosts, bits: int
-) -> Costs:
-    """What flipping each value's second bit costs the first layer: its step's cost, and the
-    value's share in the second layer, which could step it the other way (Filler, Judas and
-    Fridrich 2011, the multi-layered construction): ``flip + ln(1 + e^(−λ keep)) / λ``."""
-    sample = _lambda_sample(values, costs, tilts, plane_costs)
-    lam = ternary.ternary_lambda(sample, bits, values.size)
-    cap = np.float32(_EXPONENT_CAP / lam)
-    first = np.empty(values.size, dtype=np.float32)
-
-    for part, flip, keep in _plane_chunks(values, costs, tilts, plane_costs):
-        share = np.minimum(keep, cap)
-        share *= -lam
-        np.exp(share, out=share)
-        np.log1p(share, out=share)
-        share /= lam
-        first[part] = flip + share
-
-    return first
 
 
 def _ideal_split(sample: npt.NDArray[np.float64], bits: int, span: int) -> int:
@@ -742,16 +733,6 @@ def _ideal_split(sample: npt.NDArray[np.float64], bits: int, span: int) -> int:
     split = round(SPLIT_SCALE * first / (first + second))
 
     return min(max(split, 1), SPLIT_SCALE - 1)
-
-
-def _lambda_sample(
-    values: Values, costs: Costs, tilts: Tilts, plane_costs: PlaneCosts
-) -> npt.NDArray[np.float64]:
-    """The flip and keep costs, one row each, of about :data:`_LAMBDA_SAMPLE` values."""
-    every = max(values.size // _LAMBDA_SAMPLE, 1)
-    flip, keep = plane_costs(values[::every], costs[::every], tilts[::every])
-
-    return np.minimum(np.stack((flip, keep)).astype(np.float64), _COST_CAP)
 
 
 def _changeable(layout: stc.Layout, costs: Costs, kept_per_bit: int) -> tuple[stc.Units, Costs]:

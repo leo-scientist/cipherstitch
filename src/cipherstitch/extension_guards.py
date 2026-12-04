@@ -11,13 +11,14 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
+from typing import Protocol
 
 import numpy as np
 import numpy.typing as npt
 
 from cipherstitch.catalog import CipherKey
 from cipherstitch.ciphers.base import Sealer
-from cipherstitch.container import Channel
+from cipherstitch.container import Channel, PrefixReader
 from cipherstitch.errors import CipherStitchError, DecryptionError, ExtensionError
 from cipherstitch.media.jpeg import Coefficients
 from cipherstitch.methods import Embedded, Opener, Tuning, Value, lsb, uerd
@@ -68,6 +69,11 @@ def guarded_opener(extension: str, opener: Opener) -> Opener:
     def open_channel(path: Path, tuning: Tuning) -> Channel[Embedded]:
         with _guard(extension):
             channel = opener(path, tuning)
+
+            # Only a channel that reads its own prefixes keeps read_prefix: the container
+            # gives any other no room for a prefix longer than 16 bytes (holds_prefix).
+            if isinstance(channel, PrefixReader):
+                return GuardedPrefixChannel(extension, channel)
 
         return GuardedChannel(extension, channel)
 
@@ -141,6 +147,29 @@ class GuardedChannel:
             raise ExtensionError(self._extension, problem)
 
         return GuardedEmbedded(self._extension, embedded)
+
+
+class _PrefixChannel(Channel[Embedded], PrefixReader, Protocol):
+    pass
+
+
+class GuardedPrefixChannel(GuardedChannel):
+    """An extension's channel that reads back a prefix longer than 16 bytes on its own
+    (container.PrefixReader)."""
+
+    def __init__(self, extension: str, channel: _PrefixChannel) -> None:
+        super().__init__(extension, channel)
+        self._reader = channel
+
+    def read_prefix(self, size: int) -> bytes:
+        with _guard(self._extension):
+            data = self._reader.read_prefix(size)
+
+        if not isinstance(data, bytes) or len(data) > size:
+            problem = f"read_prefix returned {value_kind(data)} for at most {size} bytes"
+            raise ExtensionError(self._extension, problem)
+
+        return data
 
 
 class GuardedEmbedded:

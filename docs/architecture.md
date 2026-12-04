@@ -132,6 +132,14 @@ class Channel[Output](Protocol):
 - `write` returns the carrier with the prefix and the body stored, or raises
   `CapacityError`.
 
+Every channel holds a prefix of up to 16 bytes, which `read(0, size, None)` reads back. A
+recipient frame's 32-byte prefix needs one more member, `read_prefix(size)`
+(`container.PrefixReader`), because a trellis channel stores it in a lead coded another
+way, so `read(0, 32, None)` would read the 16-byte lead and the stream after it. The three
+bases have it. `container.holds_prefix` and `container.read_prefix` give a channel without
+it no room for a longer prefix, and the extension guard keeps the member only when the
+extension's channel has it.
+
 Three base classes implement it:
 
 - **`SlotChannel`** (`methods/slots.py`) for carriers made of fixed-width units: the
@@ -140,7 +148,8 @@ Three base classes implement it:
   the bits of given units. The keyed order is the Feistel permutation of `methods/feistel.py`.
 - **`TrellisChannel`** (`methods/trellis.py`) for carriers of integer values whose two
   lowest bits hold the data as the syndrome of syndrome-trellis codes in both bit planes,
-  or in the parities alone with Research's binary coding. Its lead holds the prefix. Each
+  or in the parities alone with Research's binary coding. Its lead holds the prefix: 16
+  bytes, or 32 as a code of twice the bits over the same units. Each
   body stream lives in its own order and is read head first, so header reads never decode
   a whole carrier. With two planes, the head records how the tail's bits are shared
   between them, and writing codes the second bits first, then the parities. Binary coding

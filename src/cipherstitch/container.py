@@ -6,7 +6,7 @@ import struct
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import Enum, StrEnum, auto
-from typing import Protocol, assert_never
+from typing import Protocol, assert_never, runtime_checkable
 
 from cipherstitch import catalog, ciphers, kdf, payload
 from cipherstitch.catalog import CipherId, CipherKey, MethodId, MethodKey
@@ -111,7 +111,9 @@ class Capacity(Protocol):
 
 
 class Channel[Output](Capacity, Protocol):
-    """A carrier opened for one embedding method: it stores a prefix and a body."""
+    """A carrier opened for one embedding method: it stores a prefix and a body. Every channel
+    holds a prefix of up to :data:`NONCE_SIZE` bytes, read back as ``read(0, size, None)``. A
+    longer one only a :class:`PrefixReader` holds (:func:`holds_prefix`)."""
 
     def stored_limit(self, prefix_size: int) -> int:
         """The most body bytes a write can have stored after a prefix of ``prefix_size``
@@ -127,6 +129,38 @@ class Channel[Output](Capacity, Protocol):
     def write(self, prefix: bytes, body: bytes, seed: bytes | None) -> Output:
         """The carrier with ``prefix`` and ``body`` stored (raises ``CapacityError``)."""
         ...
+
+
+@runtime_checkable
+class PrefixReader(Protocol):
+    """A channel that reads back a prefix longer than :data:`NONCE_SIZE` bytes on its own:
+    a trellis channel's lead holds 16 bytes, or 32 coded another way, so ``read(0, 32, None)``
+    reads the 16-byte lead and the stream after it (docs/format.md#trellis-channels). Its
+    ``capacity``, ``stored_limit``, ``read`` and ``write`` take such a prefix size too."""
+
+    def read_prefix(self, size: int) -> bytes:
+        """The prefix a write with a prefix of ``size`` bytes stored, or fewer bytes, none
+        when the channel holds no prefix that long."""
+        ...
+
+
+def holds_prefix(channel: object, size: int) -> bool:
+    """Whether ``channel`` reads back a prefix of ``size`` bytes: any channel one of up to
+    :data:`NONCE_SIZE` bytes, a :class:`PrefixReader` a longer one as far as its ``capacity``
+    goes. A frame with a longer prefix finds no room in any other channel."""
+    return size <= NONCE_SIZE or isinstance(channel, PrefixReader)
+
+
+def read_prefix(channel: Channel[object], size: int) -> bytes:
+    """The prefix a write with a prefix of ``size`` bytes stored in ``channel``, or fewer
+    bytes, none when it holds no prefix that long (:func:`holds_prefix`)."""
+    if size <= NONCE_SIZE:
+        return channel.read(0, size, None)
+
+    if isinstance(channel, PrefixReader):
+        return channel.read_prefix(size)
+
+    return b""
 
 
 class UnitOrder(StrEnum):

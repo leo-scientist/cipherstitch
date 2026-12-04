@@ -123,9 +123,12 @@ def _reference_syndrome(bits: list[int], m: int) -> list[int]:
     return message
 
 
-def _reference_read(values: Values, seed: bytes, *, is_ternary: bool = True) -> tuple[bytes, bytes]:
-    """The lead and a stream's data, read as docs/format.md#trellis-channels lays them out:
-    in the keyed order of ``seed``, or in sequence for the sequential order."""
+def _reference_read(
+    values: Values, seed: bytes, *, is_ternary: bool = True, lead_size: int = 16
+) -> tuple[bytes, bytes]:
+    """The lead of ``lead_size`` bytes and a stream's data, read as
+    docs/format.md#trellis-channels lays them out: in the keyed order of ``seed``, or in
+    sequence for the sequential order."""
     count = len(values)
     lead = min(16_384, count // 8)
     head = min(65_536, (count - lead) // 4)
@@ -148,7 +151,7 @@ def _reference_read(values: Values, seed: bytes, *, is_ternary: bool = True) -> 
 
         return code(lead + (steps if order is None else order.at(steps)), m, split)
 
-    lead_data = code(np.arange(lead), 128, 32768)
+    lead_data = code(np.arange(lead), 8 * lead_size, 32768)
     head_data = stream_code(range(head), 560, 32768)
     length, split = struct.unpack_from(">IH", head_data)
     data = head_data[6 : 6 + length]

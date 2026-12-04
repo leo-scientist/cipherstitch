@@ -85,8 +85,8 @@ EXTENSION = Extension(
 ```
 
 Import everything you build on from `cipherstitch.extensions`: `Extension`, `MethodSpec`,
-`CipherSpec`, the channel bases (`SlotChannel`, `StreamChannel`, `TrellisChannel` and the
-`Channel` protocol), `CounterNonceAead`, `Order`, `Tuning`, `CarrierKind`, `Requirement`,
+`CipherSpec`, the channel bases (`SlotChannel`, `StreamChannel`, `TrellisChannel`, the
+`Channel` protocol and `PrefixReader`), `CounterNonceAead`, `Order`, `Tuning`, `CarrierKind`, `Requirement`,
 `SEQUENTIAL_SEED`, `Bits`, `Units`, `Embedded`, `Sealer`, what parameters are made of
 (`Group`, `Param`, `Option`, `ParamType`, `Kind`, `Scope`, `Encryption` and `experimental`),
 what cost functions are made of (`CostSpec`, `Domain`, `SpatialCosts`, `JpegCosts`,
@@ -141,15 +141,20 @@ joins the method's. Only a suffix in `inputs` is offered as a carrier.
 
 ### The channel
 
-The container hands a channel two parts. The prefix is 16 bytes, a nonce or a salt, and the
-body follows it. A channel provides:
+The container hands a channel two parts. The prefix is 16 bytes, a nonce or a salt, or 32
+bytes for a recipient frame, and the body follows it. A channel provides:
 
 | Member                             | What it does                                                        |
 | ---------------------------------- | ------------------------------------------------------------------- |
-| `capacity(prefix_size)`            | the body bytes that fit after a prefix of `prefix_size` bytes (0 or 16) |
+| `capacity(prefix_size)`            | the body bytes that fit after a prefix of `prefix_size` bytes (0, 16 or 32) |
 | `stored_limit(prefix_size)`        | the most body bytes a write can have stored. Reveal ignores longer lengths. Usually the capacity |
 | `read(prefix_size, size, seed)`    | up to `size` bytes after a prefix of `prefix_size` bytes, in the order of `seed`. The prefix itself is read as `read(0, 16, None)`. Callers read at most the first 64 bytes, or the whole body |
 | `write(prefix, body, seed)`        | the carrier with both stored, as an object with `save(path)`. Raise `CapacityError` when they don't fit |
+| `read_prefix(size)` (optional)     | the prefix a write with a `size`-byte prefix stored. Without it a channel holds no prefix over 16 bytes, so recipient frames find no room in it |
+
+The three bases implement `read_prefix`. A channel of your own that stores the prefix in
+its first bytes, whatever its size, can return `read(0, size, None)` there
+(`PrefixReader` names the member).
 
 The capacity must be exact: `extension_testing.check_method` hides a payload of exactly the
 most it allows.

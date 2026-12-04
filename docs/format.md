@@ -278,7 +278,11 @@ by its fixed 7-byte length.
 
 ## Channels
 
-A channel stores the prefix and the body in one carrier. There are three kinds.
+A channel stores the prefix and the body in one carrier. There are three kinds. Every
+built-in channel holds a 16-byte prefix, a nonce or a salt, and a 32-byte one, a recipient
+frame's. Slot and stream channels store any prefix in their first units or bytes. The
+trellis channels hold a 32-byte prefix in a lead coded another way (see
+[Trellis channels](#trellis-channels)).
 
 ### Slot channels
 
@@ -321,8 +325,9 @@ and blue of every pixel, row by row. Unit `u` is value `u`, and it carries 1 bit
 value's lowest.
 
 - `n` bytes need `8n` units.
-- The prefix fills units `0 … 127`, and the body follows in sequence, with or without
-  encryption: position `i` is unit `128 + i`. The body is never keyed.
+- A `p`-byte prefix fills units `0 … 8p − 1` (`0 … 127` for 16 bytes), and the body
+  follows in sequence, with or without encryption: position `i` is unit `8p + i`. The body
+  is never keyed.
 - The writer sets each unit's lowest bit to the stream's bit and leaves the others.
 
 ### Keyed order
@@ -401,7 +406,7 @@ declared size, or readers count another `N`. Y has ⌈H/8⌉ × ⌈W/8⌉ blocks
 
 | Region | Units or positions              | Content                                               |
 | ------ | ------------------------------- | ----------------------------------------------------- |
-| lead   | units `0 … R − 1`               | 16 bytes: a [code](#syndrome-trellis-codes) of 128 bits |
+| lead   | units `0 … R − 1`               | 16 bytes: a [code](#syndrome-trellis-codes) of 128 bits, or 32 bytes: a code of 256 bits |
 | stream | units `R … N − 1`, in the [keyed order](#keyed-order) of a seed | `u32 length ‖ u16 split ‖ data` |
 | head   | stream positions `0 … H − 1`    | the stream's first 70 bytes: a code of 560 bits       |
 | tail   | stream positions `H … H + S − 1` | the rest, `8 × (length − 64)` bits when `length > 64` |
@@ -411,6 +416,10 @@ declared size, or readers count another `N`. Y has ⌈H/8⌉ × ⌈W/8⌉ blocks
   in Research's public order. In Research's sequential order, stream position `i` is unit
   `R + i`.
 - The tail's code spans `S = min(N − R − H, 512 × tail bits)` positions.
+- The lead holds 16 bytes (`LEAD_BYTES`) for a prefix of up to 16 bytes, and 32 bytes
+  (`WIDE_LEAD_BYTES`) for a prefix of 17 to 32 bytes, such as a recipient frame's. Both are
+  codes over the same `R` units: 128 units per bit, or 64 for the 32-byte lead, when `R` is
+  16 384. The stream after it is the same either way. No lead holds a longer prefix.
 - The lead and the head are padded with random bytes when there is less to store.
 - When `H < 560` the carrier holds nothing: its capacity is 0 and every read is empty.
 
@@ -437,11 +446,12 @@ stream keeps its `split` field, which the writer sets to 0 and readers ignore.
   the seed's order holds the body.
 - In Research's sequential order: the lead holds the salt, and the stream in sequence holds
   the body.
-- Without one: the lead holds the first 16 bytes of `prefix ‖ body`, and the unkeyed stream
-  holds the rest, if there is any. For an unencrypted payload that is the nonce in the
-  lead and the masked frame in the stream.
+- Without one: the lead holds the first 16 bytes of `prefix ‖ body`, or the first 32 with
+  the 32-byte lead, and the unkeyed stream holds the rest, if there is any. For an
+  unencrypted payload that is the nonce in the lead and the masked frame in the stream.
 
-**Reading.** The lead is read from its code. A stream is read from its head. A length above
+**Reading.** The lead is read from its code, of 128 or 256 bits: the reader must know
+the prefix's size. A stream is read from its head. A length above
 `64 + ⌊(N − R − H) / 8⌋` means the carrier holds no stream in this order. Only a stream
 longer than 64 bytes needs its tail. In an encrypted carrier the lead holds only the
 random salt and the stream's data only sealed bytes. In the keyed order nothing is
@@ -449,13 +459,20 @@ readable without the password. In Research's public or sequential order the stre
 positions are public, so anyone who knows the format can read its `length` and `split`:
 the exact size of the sealed body, and so of the payload, though not its content.
 
-**Capacity.** With `D` the counted values among units `R … N − 1` and `T = N − R − H`,
-the body bytes that fit after a `p`-byte prefix are:
+**Capacity.** With `D` the counted values among units `R … N − 1`, `T = N − R − H`, and
+`L` the bytes of the lead that holds a `p`-byte prefix (16, or 32 when `p` is 17 to 32), the
+body bytes that fit after it are:
 
 ```text
-capacity(p)     = max(16 − p, 0) + max(⌊min(⌊80 × D / 100⌋, 560 + T) / 8⌋ − 6, 0)
-stored_limit(p) = max(16 − p, 0) + 64 + ⌊T / 8⌋
+capacity(p)     = L − p + max(⌊min(⌊80 × D / 100⌋, 560 + T) / 8⌋ − 6, 0)
+stored_limit(p) = L − p + 64 + ⌊T / 8⌋
 ```
+
+So a 32-byte prefix leaves the stream as much room as a 16-byte one. Both are 0 for a
+prefix over 32 bytes. Every write codes the lead and a head, so the capacity is also 0
+when the values that can take a bit leave either code short of any message: a value at an
+end of its range can't flip its second bit. The 32-byte lead needs about twice as many of
+them among its units, so a cover can hold a 16-byte prefix and not a 32-byte one.
 
 DCT counts the non-zero coefficients. Image and audio LSB count the values that are
 neither flat nor at an end of their range. A flat value is in a run of 16 or more equal
@@ -711,9 +728,10 @@ Fixed for version 1:
   `UNKEYED_SEED` and the unit multiplier (`golden_multiplier`)
 - the trellis channels: the values and their numbering for DCT, image LSB and audio LSB,
   the stream's fields, the split rule (`SPLIT_SCALE`, `EVEN_SPLIT` and the clamp),
-  Research's binary coding over the parities alone, `LEAD_BYTES`, `HEAD_BYTES`,
-  `LEAD_UNITS`, `HEAD_UNITS` and `TAIL_UNITS_PER_BIT` in `methods/trellis.py`, and the
-  codes in `methods/stc.py`
+  Research's binary coding over the parities alone, `LEAD_BYTES`, `WIDE_LEAD_BYTES` (the
+  32-byte lead's code of 256 bits over the same units), `HEAD_BYTES`, `LEAD_UNITS`,
+  `HEAD_UNITS` and `TAIL_UNITS_PER_BIT` in `methods/trellis.py`, and the codes in
+  `methods/stc.py`
 - the units, bits and stream locations of every method on this page, and the metadata
   stream's property name, XMP namespace, `vt:blob` type and base64 text
 
@@ -732,6 +750,8 @@ Test vectors pin these values. Never regenerate the vectors:
 - `tests/test_slots.py::test_format_vectors_stay_readable`,
   `test_the_sequential_vector_stays_readable` and `test_the_binary_vector_stays_readable`,
   and `tests/test_feistel.py` (`GOLDEN_ORDER`)
+- `tests/test_wide_lead.py::test_the_wide_lead_vectors_stay_readable` and
+  `test_the_wide_binary_vector_stays_readable`
 - `tests/test_lsb_replacement.py::test_format_vectors_stay_readable`
 - `tests/test_dct.py::test_format_vectors_stay_readable` and `tests/test_stc.py`
   (`GOLDEN_*`)

@@ -10,7 +10,7 @@ from PIL import Image
 from cipherstitch import ciphers, container
 from cipherstitch.catalog import MethodId
 from cipherstitch.errors import CapacityError
-from cipherstitch.methods import stc, ternary, trellis
+from cipherstitch.methods import layer_costs, stc, ternary, trellis
 from cipherstitch.methods.feistel import UNKEYED_SEED
 from cipherstitch.methods.lsb import ImageChannel
 from cipherstitch.params import engine
@@ -105,7 +105,7 @@ def test_a_binary_step_is_the_cheaper_one() -> None:
     odd = np.array([True, True, False, False])
     cheaper = np.array([1, -1, 1, -1], dtype=np.int8)  # the step that flips it, or keeps it
 
-    assert trellis._parity_ups(odd, cheaper).tolist() == [True, False, False, True]
+    assert layer_costs.parity_ups(odd, cheaper).tolist() == [True, False, False, True]
 
 
 @pytest.mark.parametrize("is_odd", [True, False])
@@ -113,7 +113,7 @@ def test_a_binary_step_goes_either_way_at_random_on_a_tie(is_odd: bool) -> None:
     """As in LSB matching. A fixed way would step every even value down and every odd one up
     wherever a step costs the same both ways."""
     count = 10_000
-    ups = trellis._parity_ups(np.full(count, is_odd), np.zeros(count, dtype=np.int8))
+    ups = layer_costs.parity_ups(np.full(count, is_odd), np.zeros(count, dtype=np.int8))
 
     assert 0.47 < np.count_nonzero(ups) / count < 0.53
 

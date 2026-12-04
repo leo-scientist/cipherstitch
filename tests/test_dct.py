@@ -20,7 +20,7 @@ from cipherstitch.errors import (
 )
 from cipherstitch.media import jpeg
 from cipherstitch.media.jpeg_header import Header, Segment
-from cipherstitch.methods import dct, feistel, juniward, stc, trellis
+from cipherstitch.methods import dct, feistel, juniward, layer_costs, stc, trellis
 from cipherstitch.methods.dct import DctChannel
 from cipherstitch.params.settings import Settings
 from cipherstitch.payload import HiddenFile
@@ -271,7 +271,7 @@ def test_binary_coding_takes_the_cheaper_legal_step(monkeypatch: pytest.MonkeyPa
     channel = DctChannel(Path("cover.jpg"))
     costs = np.ones(ac.size, np.float32)
     directions = np.array([0, 0, 0, 1, -1, -1], dtype=np.int8)
-    cheaper = trellis._cheaper_steps(ac, costs, directions, channel._plane_costs)
+    cheaper = layer_costs.cheaper_steps(ac, costs, directions, channel._plane_costs)
     toward = np.float32(juniward.POLARIZATION)
 
     assert costs.tolist() == [1, 1, 1, toward, toward, toward]
@@ -288,7 +288,7 @@ def test_binary_coding_never_steps_beyond_a_lower_magnitude(
     monkeypatch.setattr(juniward, "directions", lambda c: np.zeros(c.ac.size, np.int8))
     channel = DctChannel(Path("cover.jpg"), rules=dct.DctRules(max_magnitude=100))
     costs = np.ones(ac.size, np.float32)
-    cheaper = trellis._cheaper_steps(ac, costs, np.zeros(ac.size, np.int8), channel._plane_costs)
+    cheaper = layer_costs.cheaper_steps(ac, costs, np.zeros(ac.size, np.int8), channel._plane_costs)
 
     assert costs.tolist() == [np.inf, 1, 1, np.inf]
     assert cheaper.tolist()[1:3] == [1, -1]  # down from an even 100 flips the second bit
@@ -377,6 +377,7 @@ def test_chunk_sizes_do_not_change_the_format(
 
     def small_chunks(patch: pytest.MonkeyPatch) -> None:
         patch.setattr(trellis, "_CHUNK", 1000)
+        patch.setattr(layer_costs, "_CHUNK", 1000)
         patch.setattr(stc, "_PLACE_CHUNK", 777)
 
     embedded = tmp_path / "embedded.jpg"

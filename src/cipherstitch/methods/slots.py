@@ -47,6 +47,11 @@ class SlotChannel[Output](ABC):
 
         return np.packbits(bits[: whole_bytes * _BITS_PER_BYTE]).tobytes()
 
+    def read_prefix(self, size: int) -> bytes:
+        """The prefix a write with a prefix of ``size`` bytes stored: the first units hold it,
+        whatever its size (container.PrefixReader)."""
+        return self.read(0, size, None)
+
     def write(self, prefix: bytes, body: bytes, seed: bytes | None) -> Output:
         self._check_room(len(prefix), len(body))
         prefix_units = self._units(0, None, 0, self.units_for(len(prefix)))

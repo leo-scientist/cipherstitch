@@ -17,7 +17,7 @@ import numpy.typing as npt
 
 from cipherstitch.catalog import CarrierKind, Requirement
 from cipherstitch.ciphers.base import CounterNonceAead, Sealer
-from cipherstitch.container import SEQUENTIAL_SEED, Channel
+from cipherstitch.container import SEQUENTIAL_SEED, Channel, PrefixReader
 from cipherstitch.errors import (
     CapacityError,
     DecryptionError,
@@ -65,6 +65,7 @@ __all__ = [
     "Order",
     "Param",
     "ParamType",
+    "PrefixReader",
     "Requirement",
     "Scope",
     "Sealer",

@@ -21,6 +21,7 @@ from cipherstitch.extension_guards import (
     GuardedChannel,
     GuardedCipher,
     GuardedEmbedded,
+    GuardedPrefixChannel,
     described,
     guarded_opener,
 )
@@ -89,6 +90,13 @@ class _Limits(_Faulty):
 
     def stored_limit(self, prefix_size: int) -> int:
         return self._stored_limit
+
+
+class _Reader(_Faulty):
+    """A faulty channel that reads its own prefixes too (container.PrefixReader)."""
+
+    def read_prefix(self, size: int) -> Any:
+        return self._call()
 
 
 def _channel(result: Any = None, error: BaseException | None = None) -> GuardedChannel:
@@ -245,6 +253,73 @@ def test_a_channel_result_that_breaks_the_contract_is_refused(
 
     assert str(raised.value) == f"The extension faulty failed: {problem}"
     assert raised.value.__cause__ is None
+
+
+def _opened(channel: _Faulty) -> container.Channel[Embedded]:
+    return guarded_opener("faulty", lambda _path, _tuning: channel)(Path("x"), methods.STANDARD)
+
+
+def test_a_channel_without_read_prefix_finds_no_room_for_a_longer_prefix() -> None:
+    """Only its read(0, …) reads a prefix, so it holds one of up to 16 bytes, as before."""
+    channel = _opened(_Faulty(bytes(16)))
+
+    assert not isinstance(channel, container.PrefixReader)
+    assert not container.holds_prefix(channel, 32)
+    assert container.read_prefix(channel, 32) == b""
+    assert container.read_prefix(channel, 16) == bytes(16)
+
+
+def test_read_prefix_passes_through_the_guard() -> None:
+    channel = _opened(_Reader(bytes(range(32))))
+
+    assert isinstance(channel, GuardedPrefixChannel)
+    assert container.holds_prefix(channel, 32)
+    assert container.read_prefix(channel, 32) == bytes(range(32))
+
+
+@pytest.mark.parametrize(
+    ("result", "problem"),
+    [
+        ("text", "read_prefix returned str for at most 32 bytes"),
+        (bytes(33), "read_prefix returned 33 bytes for at most 32 bytes"),
+    ],
+)
+def test_a_read_prefix_that_breaks_the_contract_is_refused(result: object, problem: str) -> None:
+    with pytest.raises(ExtensionError) as raised:
+        GuardedPrefixChannel("faulty", _Reader(result)).read_prefix(32)
+
+    assert str(raised.value) == f"The extension faulty failed: {problem}"
+
+
+def test_read_prefix_failures_are_guarded() -> None:
+    error = KeyError("lead")
+
+    with pytest.raises(ExtensionError) as raised:
+        GuardedPrefixChannel("faulty", _Reader(error=error)).read_prefix(32)
+
+    assert raised.value.__cause__ is error
+
+    with pytest.raises(UnsupportedFormatError):
+        GuardedPrefixChannel("faulty", _Reader(error=UnsupportedFormatError("no"))).read_prefix(32)
+
+
+def test_a_fixture_extension_holds_a_32_byte_prefix(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Its channel is a SlotChannel, which reads its own prefixes of any size."""
+    use_extensions(monkeypatch, "working")
+    embedding = methods.get("byte-lsb")
+    assert embedding is not None
+    cover = tmp_path / "cover.fxb"
+    cover.write_bytes(os.urandom(8192))
+    prefix, body, seed = bytes(range(32)), b"body " * 20, bytes(32)
+    channel = embedding.open(cover, methods.STANDARD)
+    channel.write(prefix, body, seed).save(tmp_path / "embedded.fxb")
+    reopened = embedding.open(tmp_path / "embedded.fxb", methods.STANDARD)
+
+    assert container.holds_prefix(channel, 32)
+    assert container.read_prefix(reopened, 32) == prefix
+    assert reopened.read(32, len(body), seed) == body
 
 
 def test_the_stored_limit_is_never_below_the_capacity() -> None:
