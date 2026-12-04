@@ -13,6 +13,12 @@ NOT_FOUND_MESSAGE = (
     "hiding, or it may not contain a hidden payload. CipherStitch can't tell these apart without "
     "the right password"
 )
+# A reveal with a private key and no password: one message for every failure too.
+KEY_NOT_FOUND_MESSAGE = (
+    "Couldn't reveal anything. It may be hidden for another key or with a password, the file "
+    "may have been changed after hiding, or it may not contain a hidden payload. CipherStitch "
+    "can't tell these apart"
+)
 
 _NAME_LENGTH = struct.Struct(">H")
 # One rule on every platform and Python version (docs/security.md#handling-files).
@@ -49,6 +55,12 @@ _LEADING = "."
 class HiddenFile:
     name: str
     data: bytes
+
+
+def is_not_found(error: Exception) -> bool:
+    """Whether ``error`` says that nothing was found, with a password or with a key, rather
+    than that a payload was found damaged ("Hidden data is truncated")."""
+    return str(error).startswith((NOT_FOUND_MESSAGE, KEY_NOT_FOUND_MESSAGE))
 
 
 def record_overhead(name: str) -> int:

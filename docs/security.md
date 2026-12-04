@@ -7,22 +7,25 @@ hidden. Only the first one is a cryptographic guarantee.
 ## What encryption protects
 
 With a password, the hidden file is sealed with an authenticated cipher under keys
-derived from the password:
+derived from the password. Hidden for someone's [public key](#public-keys), it is sealed
+the same way under keys from a key exchange:
 
 - **Confidentiality.** The file's name, size and contents are encrypted. Only the salt is
-  stored in the clear, and it is random. Research mode's public or sequential order shows
-  the size (see [What it does not protect](#what-it-does-not-protect)).
+  stored in the clear, and it is random. For a public key it is 32 bytes of the key
+  exchange, which look random too. Research mode's public or sequential order shows the
+  size (see [What it does not protect](#what-it-does-not-protect)).
 - **No readable marker.** An encrypted payload has no magic bytes or header in the clear.
   With image and audio LSB, DCT, the padded document object and padded whitespace, the
   stored bits look random and do not show where the payload ends, unless Research mode
   puts the payload in a public or sequential order. Zero-width characters look random
   too, but their number shows the payload's size. The header names the cipher and the
-  method, so revealing needs only the password, and the keyfile if one was used.
+  method, so revealing needs only the password, and the keyfile if one was used, or the
+  private key.
 - **Integrity.** Any change to the sealed blocks fails authentication. A payload changed
   after hiding is reported as "no hidden data" rather than revealed with damage.
 - **No oracle.** "No hidden data" and "wrong password" are the same error, with the same
-  message: "Couldn't reveal anything". In Research mode, so is a method, cipher or
-  parameter other than the ones used for hiding.
+  message: "Couldn't reveal anything". So is a private key the file wasn't hidden for. In
+  Research mode, so is a method, cipher or parameter other than the ones used for hiding.
 
 ## What it does not protect
 
@@ -129,6 +132,7 @@ rule out, and warns about the rest.
 | Key derivation  | Argon2id, 256 MiB, 6 iterations, 4 lanes (about 0.2 s on an Apple M3 Pro) |
 | Subkeys         | HKDF-SHA256, one per cipher and one for the keyed order                |
 | Salt            | 16 random bytes, fresh for every embedding                             |
+| Public keys     | X25519 (DHKEM of RFC 9180), the stored key encoded with Elligator 2    |
 | Default cipher  | AES-256-GCM                                                            |
 | Other ciphers   | ChaCha20-Poly1305, XChaCha20-Poly1305, AES-256-CBC + HMAC-SHA256, Fernet |
 
@@ -200,6 +204,45 @@ reveal anything".
 - **The password still counts.** Anyone who has the keyfile is back to guessing the
   password, so the password rules stay the same.
 
+### Public keys
+
+A file can be hidden for someone's public key instead of a password. Only the holder of the
+matching private key can reveal it, and nobody has to pass a password around. The
+construction is in [Stored format](format.md#recipient-frames).
+
+- **What it protects.** The same as a password does. The file's name, size and contents
+  are sealed with the same ciphers, and any change fails authentication. The 32 bytes
+  stored before the payload are a fresh X25519 key, encoded with Elligator 2 so that they
+  look like random bytes. In the keyed order, the default, the values that hold the
+  payload follow from the key exchange, so having the public key doesn't help anyone tell
+  that a file holds a payload, find it or read its length: without the private key, the
+  stored bytes look like any others. Research mode's public or sequential order gives that
+  up as it does for a password (see
+  [A public or sequential order](#what-it-does-not-protect)).
+- **No protection from a quantum computer.** The key exchange is X25519. A large quantum
+  computer, if one is ever built, could work out the exchange from the public key and the
+  stored bytes, then read the payload. A password doesn't have this weakness: AES-256 under
+  a key from Argon2id stays out of its reach. For a secret that must stay secret for
+  decades, use a password.
+- **No proof of who sent it.** Anyone who has your public key can hide a file for you, and
+  the file doesn't show who did. Treat a revealed file as coming from an unknown sender
+  unless you learn otherwise.
+- **Check the fingerprint.** Whoever can swap a public key on its way to the sender, in an
+  email or a chat, can read what is hidden for it. Every key has a fingerprint of five
+  groups of four hex digits, such as `4F2A 9C1B 77D0 1E4C 88AB`, shown when a key is made,
+  chosen or unlocked. Compare it with the key's owner in person or by phone before the
+  first file.
+- **The private key file is locked with a passphrase.** The file looks like 66 random
+  bytes. Its passphrase goes through Argon2id at Standard mode's costs, but anyone who has
+  the file can guess passphrases offline, as with a carrier's password. Standard mode
+  requires a "Very strong" one, and Research mode what `crypto.minpw` sets (see
+  [Choosing a password](#choosing-a-password)). Keep the file to yourself.
+- **Lose the key, lose the files.** Nobody can recover a lost private key file or a
+  forgotten passphrase, CipherStitch included, and every file hidden for that key is then
+  lost for good. Keep a copy of the file somewhere safe.
+- **One recipient per file.** The sender can't reveal the file either, so they should keep
+  the original.
+
 ## Handling files
 
 - **Revealing never overwrites.** The revealed file is created exclusively in the output
@@ -226,6 +269,8 @@ profile.
 
 - **No settings.** The app starts in Standard mode every time. Research mode's parameters
   and the profiles used lately last until it quits.
+- **No keys.** Private and public keys are files you keep, like keyfiles. CipherStitch
+  keeps no list of keys or contacts.
 - **No folder history.** Qt's file dialogs record the folder they last showed, and their
   history, in settings that every Qt app shares, and Qt has no option to turn that off.
   These are `~/Library/Preferences/com.qtproject.plist` on macOS, `~/.config/QtProject.conf`

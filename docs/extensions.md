@@ -514,10 +514,11 @@ whatever the costs were.
   the `EXTENSION` that declares `spec`, then hides and reveals with `spec` through the
   service in Research mode, its parameters at their defaults: a plain payload, a payload
   encrypted with AES-256-GCM in every order the method allows, and a payload of exactly the
-  most the cover holds, while one byte more must raise `CapacityError`. Revealing the
-  untouched cover, and the payload with another method that can read such files, must find
-  nothing. Without `extension`, the spec is checked alone, which suits a method without
-  parameters.
+  most the cover holds, while one byte more must raise `CapacityError`. If the channel has
+  `read_prefix`, it does the same for a payload hidden for a public key: one in every order
+  and the largest. Revealing the untouched cover, and the payload with another method that
+  can read such files, must find nothing. Without `extension`, the spec is checked alone,
+  which suits a method without parameters. The cover must hold about 120 bytes.
 - `check_cipher(spec)` runs the self-test and the rules, then hides and reveals with zero-width
   characters in a generated text: in every order, at exactly the most the text holds, and
   with a wrong password, which must find nothing.

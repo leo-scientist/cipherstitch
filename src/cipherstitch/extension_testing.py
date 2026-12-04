@@ -42,6 +42,9 @@ from cipherstitch.params import engine, registry
 from cipherstitch.params.settings import STANDARD as STANDARD_SETTINGS
 from cipherstitch.params.settings import Settings
 from cipherstitch.payload import HiddenFile
+from cipherstitch.recipients import frame, keys
+from cipherstitch.recipients.frame import KeyExchange
+from cipherstitch.recipients.keys import PrivateKey
 
 # As strong as Research's default minimum asks. It protects nothing: the checks hide test data.
 PASSWORD = "quiet harbour 47 lanterns"  # noqa: S105 (a public test value)
@@ -61,18 +64,25 @@ class _Case:
     cipher: CipherKey
     settings: Settings
     label: str  # e.g. "a payload encrypted with AES-256-GCM in the keyed order"
+    private_key: PrivateKey | None = None  # hidden for its public key, with no password
 
     @property
     def password(self) -> str | None:
-        return None if self.cipher == CipherId.NONE else PASSWORD
+        return None if self.cipher == CipherId.NONE or self.private_key is not None else PASSWORD
+
+    @property
+    def key_exchange(self) -> KeyExchange | None:
+        return None if self.private_key is None else KeyExchange.CLASSICAL
 
 
 def check_method(spec: MethodSpec, cover_path: Path, extension: Extension | None = None) -> None:
     """Hide in ``cover_path`` with ``spec`` and reveal again: a plain payload, then one
     encrypted with the default cipher in every order the method allows, then a plain payload
-    of exactly the most the cover holds, while one byte more raises ``CapacityError``. Then
-    a reveal of the untouched cover with ``spec``, and of a hidden payload with another
-    method that can read such files, must find nothing. The cover must hold about 100 bytes.
+    of exactly the most the cover holds, while one byte more raises ``CapacityError``. If its
+    channel reads back a recipient frame's 32-byte prefix (``read_prefix``), the same for a
+    payload hidden for a public key: one in every order and the largest. Then a reveal of
+    the untouched cover with ``spec``, and of a hidden payload with another method that can
+    read such files, must find nothing. The cover must hold about 120 bytes.
 
     ``extension`` is the ``Extension`` that declares ``spec``, which a method with
     parameters needs: the rules apply to it as declared, and the parameters keep their
@@ -89,6 +99,7 @@ def check_method(spec: MethodSpec, cover_path: Path, extension: Extension | None
         encrypted = _encrypted_cases(spec.id, catalog.DEFAULT_CIPHER, is_ordered=is_ordered)
         embedded = [_round_trip(cover_path, folder, case) for case in (plain, *encrypted)]
         _check_largest_payload(cover_path, folder, plain)
+        _check_recipient(cover_path, folder, spec.id, is_ordered=is_ordered)
         _check_finds_nothing(cover_path, folder, plain, f"the untouched cover with {spec.id}")
         _check_other_methods(embedded[0], folder, plain)
 
@@ -178,19 +189,47 @@ def _folder() -> Iterator[Path]:
         yield Path(folder)
 
 
-def _encrypted_cases(method: MethodKey, cipher: CipherKey, *, is_ordered: bool) -> Iterator[_Case]:
+def _encrypted_cases(
+    method: MethodKey,
+    cipher: CipherKey,
+    *,
+    is_ordered: bool,
+    private_key: PrivateKey | None = None,
+) -> Iterator[_Case]:
     """With ``is_ordered`` (``Order.KEYED_IF_ENCRYPTED``), one for each value of Research's
-    ``frame.order``. A sequential method ignores it."""
+    ``frame.order``. A sequential method ignores it. With a ``private_key``, hidden for its
+    public key."""
     name = catalog.cipher(cipher).name
+    subject = "a payload" if private_key is None else "a payload for a public key"
 
     if not is_ordered:
-        yield _Case(method, cipher, STANDARD_SETTINGS, f"a payload encrypted with {name}")
+        label = f"{subject} encrypted with {name}"
+        yield _Case(method, cipher, STANDARD_SETTINGS, label, private_key)
 
         return
 
     for order in UnitOrder:
-        label = f"a payload encrypted with {name} in the {order} order"
-        yield _Case(method, cipher, Settings.of({_ORDER: order.value}), label)
+        label = f"{subject} encrypted with {name} in the {order} order"
+        yield _Case(method, cipher, Settings.of({_ORDER: order.value}), label, private_key)
+
+
+def _check_recipient(cover: Path, folder: Path, method: MethodKey, *, is_ordered: bool) -> None:
+    """A payload hidden for a public key reveals with its private key in every order, and the
+    largest one fits to the byte (D12), unless the method's channel holds no recipient
+    frame's 32-byte prefix: then the service refuses to hide for a public key with it."""
+    channel = _embedding(method).open(cover, engine.tuning(STANDARD_SETTINGS, method))
+
+    if not container.holds_prefix(channel, frame.PREFIX_SIZE):
+        return
+
+    key = keys.new_private_key()
+    cipher = catalog.DEFAULT_CIPHER
+    cases = list(_encrypted_cases(method, cipher, is_ordered=is_ordered, private_key=key))
+
+    for case in cases:
+        _round_trip(cover, folder, case)
+
+    _check_largest_payload(cover, folder, cases[0])
 
 
 def _round_trip(cover: Path, folder: Path, case: _Case, data: bytes = _DATA) -> Path:
@@ -203,9 +242,12 @@ def _round_trip(cover: Path, folder: Path, case: _Case, data: bytes = _DATA) -> 
         raise AssertionError(f"Hiding {case.label} failed: {exc}") from exc
 
     research = service.ResearchReveal(case.method, case.cipher, case.settings)
+    output = work / "revealed"
 
     try:
-        revealed = service.reveal(embedded, work / "revealed", case.password, research=research)
+        revealed = service.reveal(
+            embedded, output, case.password, research=research, private_key=case.private_key
+        )
     except CipherStitchError as exc:
         raise AssertionError(f"Revealing {case.label} failed: {exc}") from exc
 
@@ -219,8 +261,15 @@ def _hidden(cover: Path, work: Path, case: _Case, data: bytes) -> Path:
     """The file ``data`` was hidden in, through the service as the CLI does."""
     suffix = _embedding(case.method).output_suffixes(cover)[0]
     embedded = work / f"embedded{suffix}"
+    recipient = None if case.private_key is None else case.private_key.public_key()
     options = service.hide_options(
-        cover, embedded, case.cipher, method=case.method, is_research=True, settings=case.settings
+        cover,
+        embedded,
+        case.cipher,
+        method=case.method,
+        is_research=True,
+        settings=case.settings,
+        recipient=recipient,
     )
     service.hide(cover, HiddenFile(_NAME, data), embedded, replace(options, password=case.password))
 
@@ -239,7 +288,7 @@ def _embedding(method: MethodKey) -> Embedding:
 def _check_largest_payload(cover: Path, folder: Path, case: _Case) -> None:
     """The capacity the channel reports is what its write stores, to the byte."""
     channel = _embedding(case.method).open(cover, engine.tuning(case.settings, case.method))
-    largest = container.max_data_size(channel, _NAME, case.cipher)
+    largest = container.max_data_size(channel, _NAME, case.cipher, case.key_exchange)
     data = bytes(index % 256 for index in range(largest))
     _round_trip(cover, folder, replace(case, label=f"{case.label} of {largest} bytes"), data)
 

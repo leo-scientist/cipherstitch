@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 import numpy.typing as npt
@@ -14,8 +15,17 @@ from PIL import Image
 
 from cipherstitch import container, extension_loader, extension_testing, service
 from cipherstitch.catalog import CarrierKind, CipherId
-from cipherstitch.errors import ExtensionError, NoHiddenDataError
-from cipherstitch.extensions import Bits, CostSpec, Domain, MethodSpec, Order, Tuning, Units
+from cipherstitch.errors import ExtensionError, NoHiddenDataError, NotAvailableError
+from cipherstitch.extensions import (
+    Bits,
+    CostSpec,
+    Domain,
+    Extension,
+    MethodSpec,
+    Order,
+    Tuning,
+    Units,
+)
 from cipherstitch.payload import HiddenFile
 from tests.extension_fixtures.costs.ones import jpeg_ones
 from tests.extension_fixtures.parts import CIPHER, COST, METHOD, ChaChaCopy
@@ -39,7 +49,33 @@ class Greedy(ByteChannel):
         self.unit_count += 8
 
 
-def _spec(channel: type[ByteChannel], order: Order = Order.SEQUENTIAL) -> MethodSpec:
+class PrefixForgetful(ByteChannel):
+    """Reads back no recipient frame's prefix it wrote."""
+
+    def read_prefix(self, size: int) -> bytes:
+        return bytes(size)
+
+
+class Bare:
+    """ByteChannel behind the bare protocol: it has no read_prefix."""
+
+    def __init__(self, path: Path, tuning: Tuning) -> None:
+        self._channel = ByteChannel(path, tuning)
+
+    def capacity(self, prefix_size: int) -> int:
+        return self._channel.capacity(prefix_size)
+
+    def stored_limit(self, prefix_size: int) -> int:
+        return self._channel.stored_limit(prefix_size)
+
+    def read(self, prefix_size: int, size: int, seed: bytes | None) -> bytes:
+        return self._channel.read(prefix_size, size, seed)
+
+    def write(self, prefix: bytes, body: bytes, seed: bytes | None) -> EmbeddedBytes:
+        return self._channel.write(prefix, body, seed)
+
+
+def _spec(channel: type[ByteChannel] | type[Bare], order: Order = Order.SEQUENTIAL) -> MethodSpec:
     return MethodSpec("checked", 220, "Checked", CarrierKind.DOCUMENT, (".fxb",), channel, order)
 
 
@@ -54,6 +90,71 @@ def cover(tmp_path: Path) -> Path:
 @pytest.mark.parametrize("order", list(Order))
 def test_a_working_method_passes(cover: Path, order: Order) -> None:
     extension_testing.check_method(_spec(ByteChannel, order), cover)
+
+
+@pytest.mark.parametrize("order", list(Order))
+def test_a_channel_that_holds_a_wide_prefix_gets_a_recipient_round_trip(
+    monkeypatch: pytest.MonkeyPatch, cover: Path, order: Order
+) -> None:
+    """In every order the method allows, and once more at its largest payload (D12)."""
+    keys: list[object] = []
+    reveal = service.reveal
+
+    def spy(*args: object, **kwargs: object) -> service.RevealResult:
+        keys.append(kwargs.get("private_key"))
+
+        return reveal(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(service, "reveal", spy)
+    extension_testing.check_method(_spec(ByteChannel, order), cover)
+    orders = len(container.UnitOrder) if order is Order.KEYED_IF_ENCRYPTED else 1
+
+    assert len([key for key in keys if key is not None]) == orders + 1
+
+
+def test_a_recipient_frame_that_doesnt_come_back_is_caught(cover: Path) -> None:
+    message = r"^Revealing a payload for a public key encrypted with AES-256-GCM failed: Couldn't"
+
+    with pytest.raises(AssertionError, match=message):
+        extension_testing.check_method(_spec(PrefixForgetful), cover)
+
+
+def test_a_channel_without_read_prefix_skips_the_recipient_round_trip(
+    monkeypatch: pytest.MonkeyPatch, cover: Path
+) -> None:
+    recipients: list[object] = []
+    hide = service.hide
+
+    def spy(*args: Any, **kwargs: Any) -> None:
+        recipients.append(args[3].recipient)
+        hide(*args, **kwargs)
+
+    monkeypatch.setattr(service, "hide", spy)
+    extension_testing.check_method(_spec(Bare), cover)
+
+    assert recipients
+    assert set(recipients) == {None}
+
+
+def test_the_service_refuses_a_recipient_for_a_channel_without_read_prefix(
+    cover: Path, tmp_path: Path
+) -> None:
+    """Its frame couldn't be read back: no room in the estimate, and hiding is refused before
+    any work."""
+    recipient = service.PrivateKey(service.KeyKind.CLASSICAL, bytes(32)).public_key()
+    options = service.HideOptions(
+        CarrierKind.DOCUMENT, "checked", is_research=True, recipient=recipient
+    )
+    hidden = HiddenFile("a.txt", b"x")
+
+    with extension_loader.alone("bare", Extension(methods=(_spec(Bare),))):
+        estimate = service.estimate(cover, hidden.name, len(hidden.data), options)
+
+        assert estimate.available is not None
+        assert estimate.required > estimate.available
+
+        with pytest.raises(NotAvailableError, match=f"^{container.NO_RECIPIENT_PREFIX}$"):
+            service.hide(cover, hidden, tmp_path / "out.fxb", options)
 
 
 def test_a_working_cipher_passes() -> None:

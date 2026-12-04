@@ -64,18 +64,19 @@ def flat_blocks(
     body_size: int,
     flat_share: float,
     format: trellis.Format = trellis.STANDARD.format,
+    prefix_size: int = trellis.LEAD_BYTES,
 ) -> float:
-    """About how many code blocks hold only flat values when LSB stores a prefix and a body
-    of ``body_size`` bytes in ``value_count`` values, ``flat_share`` of them flat, over both
-    bit planes, the tail's bits taken as split evenly, or over the parities alone with
-    binary coding. Only there can it have to change one: a block with another value always
-    lets the code avoid them."""
+    """About how many code blocks hold only flat values when LSB stores a prefix of
+    ``prefix_size`` bytes (in the lead that holds it) and a body of ``body_size`` bytes in
+    ``value_count`` values, ``flat_share`` of them flat, over both bit planes, the tail's
+    bits taken as split evenly, or over the parities alone with binary coding. Only there can
+    it have to change one: a block with another value always lets the code avoid them."""
     regions = trellis.Regions.of(value_count, format)
 
     if not regions.holds_data:
         return 0.0
 
-    layouts = [regions.lead_layout(), regions.head_layout()]
+    layouts = [regions.lead_layout(trellis.lead_bytes(prefix_size)), regions.head_layout()]
 
     if body_size > trellis.HEAD_BYTES:
         layouts.append(regions.tail_layout(body_size))

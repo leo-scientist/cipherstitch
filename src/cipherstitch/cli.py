@@ -584,7 +584,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         status: int | None = args.handler(args)
     except NoHiddenDataError as exc:
         print(f"error: {exc}", file=sys.stderr)
-        if str(exc).startswith(payload.NOT_FOUND_MESSAGE):  # not a payload found damaged
+        if payload.is_not_found(exc):  # not a payload found damaged
             print(f"hint: {_reveal_hint(args)}", file=sys.stderr)
 
         return 1

@@ -219,6 +219,12 @@ def save_public_key(path: Path, key: PublicKey) -> None:
     write_new(path, f"{key.text}\n".encode("ascii"), 0o666)
 
 
+def is_key_text(text: str) -> bool:
+    """Whether ``text`` starts as a public key's text does, ``ciphst1`` or ``ciphstpq1``,
+    whitespace and case aside: a key, perhaps a damaged one, rather than a file's path."""
+    return "".join(text.split()).lower().startswith(_KEY_STARTS)
+
+
 def _public_key(prefix: str, data: bytes) -> PublicKey:
     """The key in a decoded text's ``data``: version, kind, key and hash."""
     kind = _PREFIX_KINDS.get(prefix)
@@ -245,7 +251,7 @@ def _public_key(prefix: str, data: bytes) -> PublicKey:
 def _refusal(compact: str) -> InvalidPublicKeyError:
     """Text that starts as key text does but doesn't decode is a damaged key: a typo, a cut, or
     a character a chat added. Other text isn't a key."""
-    if compact.lower().startswith(_KEY_STARTS):
+    if is_key_text(compact):
         return DamagedPublicKeyError(DAMAGED)
 
     return InvalidPublicKeyError(NOT_A_KEY)

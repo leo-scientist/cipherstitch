@@ -14,6 +14,8 @@ from cipherstitch.media import image, jpeg, precover
 from cipherstitch.media.jpeg_header import Header
 from cipherstitch.methods import Tuning, ecc, lsb
 from cipherstitch.methods.lsb import LsbChannel
+from cipherstitch.recipients import frame as recipient_frame
+from cipherstitch.recipients.frame import KeyExchange
 from cipherstitch.sizes import format_size
 
 ROOT_RATES: dict[MethodKey, int] = {MethodId.LSB: 76, MethodId.DCT: 14, MethodId.AUDIO_LSB: 76}
@@ -110,13 +112,14 @@ def detection_risks(
     carrier: Path | None = None,
     fill: Fill | None = None,
     tuning: Tuning = methods.STANDARD,
+    key_exchange: KeyExchange | None = None,
 ) -> tuple[str, ...]:
     """The risks of hiding with ``method``, in ``carrier`` and with ``fill`` when given, by
-    the channels' ``tuning``."""
+    the channels' ``tuning``, in a recipient frame with ``key_exchange``."""
     risks = (
         _fill_risk(fill),
         *_cover_risks(method, carrier),
-        _flat_risk(method, carrier, fill, tuning),
+        _flat_risk(method, carrier, fill, tuning, key_exchange),
         _structural_risk(method, tuning),
     )
 
@@ -261,14 +264,16 @@ def flat_cover(
     carrier: Path,
     required: int | None = None,
     tuning: Tuning = methods.STANDARD,
+    key_exchange: KeyExchange | None = None,
 ) -> str | None:
     """The flat part of ``carrier`` (plain colour, digital silence), e.g. ``18% of the image
     is flat colour``, if LSB ``method`` may have to change some of its values with a payload
     taking ``required`` bytes of the carrier, or the advised size when not given. It does
     only in code blocks whose values are all flat, which get likelier as the payload or the
     flat part grows, unless Research's ``tuning`` makes flat values cost no more than others:
-    then any of them may change. It decodes the carrier once per version of the file and
-    tuning."""
+    then any of them may change. A recipient frame (``key_exchange``) codes a 32-byte prefix
+    in a wider lead, and the 16 bytes more that ``required`` counts for it stay out of the
+    body. It decodes the carrier once per version of the file and tuning."""
     if method not in _FLAT_COVERS:
         return None
 
@@ -282,8 +287,11 @@ def flat_cover(
         rate, calibrated = ROOT_RATES[method], CALIBRATED_ELEMENTS[method]
         required = _root_size(rate, calibrated, cover.elements, cover.plain)
 
-    body = max(required - (cover.plain - cover.salted), 0)
-    blocks = lsb.flat_blocks(cover.units, body, cover.flat_share, tuning.coding.format)
+    is_recipient = key_exchange is not None
+    prefix = recipient_frame.PREFIX_SIZE if is_recipient else container.NONCE_SIZE
+    extra = container.RECIPIENT_EXTRA_SIZE if is_recipient else 0
+    body = max(required - (cover.plain - cover.salted) - extra, 0)
+    blocks = lsb.flat_blocks(cover.units, body, cover.flat_share, tuning.coding.format, prefix)
     is_avoided = method != MethodId.LSB or _avoids_flat(tuning.image)
 
     if cover.flat_share == 0 or (is_avoided and round(blocks) < 1):
@@ -333,12 +341,16 @@ def _cover(
 
 
 def _flat_risk(
-    method: MethodKey, carrier: Path | None, fill: Fill | None, tuning: Tuning
+    method: MethodKey,
+    carrier: Path | None,
+    fill: Fill | None,
+    tuning: Tuning,
+    key_exchange: KeyExchange | None,
 ) -> str | None:
     if carrier is None or fill is None or fill.required > fill.capacity:
         return None
 
-    flat = flat_cover(method, carrier, fill.required, tuning)
+    flat = flat_cover(method, carrier, fill.required, tuning, key_exchange)
 
     if flat is None:
         return None

@@ -31,6 +31,8 @@ flowchart TD
 | `risks.py`                  | what makes a payload easier to detect: advice that never blocks hiding      |
 | `availability.py`           | why an option cannot run in a mode, and the default method for a carrier    |
 | `offers.py`                 | what each mode lists: carriers, methods, ciphers, suffixes, extensions      |
+| `service_keys.py`           | keyfiles, passphrases and the key pairs of hiding for a public key          |
+| `service_steps.py`          | the names of the steps hiding and revealing report                          |
 | `standard.py`               | Standard mode's rules, and the cover rules Research keeps as parameters     |
 | `params/`                   | Research's parameters, `engine`, which makes them what methods read, and `profile` (`.csprofile` files) |
 | `password.py`               | the password strength the meter shows and the modes require                 |
@@ -99,7 +101,8 @@ sequenceDiagram
 4. With a password, it then costs one Argon2id run per group that has room for a salt,
    and tries every candidate order and installed cipher on the sealed header.
 5. With a private key, it then runs one X25519 exchange per group that holds a 32-byte
-   prefix, with no Argon2id, and tries the same orders and ciphers.
+   prefix, with no Argon2id, and tries the same orders and ciphers. A private key file is
+   unlocked before the carrier is opened, at one Argon2id run (`service.PrivateKeyFile`).
 
 That is Standard mode's reveal, at the default parameters. It leaves out the Experimental
 methods and the sequential order (`standard.reveals`), which only Research mode hides
@@ -260,7 +263,15 @@ service's validation both read it.
   `mode_carriers`, `mode_methods` and `mode_ciphers` list what each mode offers, and
   Research mode's lists end with the [extensions'](#extensions) entries.
 - `hide_step_labels` and `reveal_step_labels` name the progress steps. Research mode's
-  reveal names its method and cipher.
+  reveal names its method and cipher. They live in `service_steps.py`, with `kdf_name`
+  and `compresses_carrier`, and the service re-exports them.
+- `HideOptions.recipient` hides for a public key instead of a password, and
+  `reveal(..., private_key=)` takes an unlocked `PrivateKey` or a `PrivateKeyFile`, which
+  it unlocks as its first step. `read_public_key`, `check_recipient`, `new_private_key`,
+  `unlock_private_key`, `save_public_key`, `check_keyfile` and `new_keyfile` live in
+  `service_keys.py`, and the service re-exports them. A recipient frame takes 16 bytes
+  more than a password frame on every channel, so `estimate`, Standard's advised limit and
+  the flat-cover advice count them (`HideOptions.key_exchange`).
 - `reveal_methods` lists the methods that can have hidden a payload in a file's type, for
   Research mode's Reveal. `carrier_for_path`, `carrier_suffixes` and `reveal_suffixes` give
   the carrier type of a file and the suffixes the file dialogs offer, by mode.

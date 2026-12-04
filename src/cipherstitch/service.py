@@ -13,17 +13,17 @@ from cipherstitch import (
     container,
     extension_loader,
     kdf,
-    keyfiles,
     methods,
     offers,
-    passphrase,
     payload,
     risks,
+    service_keys,
+    service_steps,
     service_types,
     standard,
 )
-from cipherstitch.catalog import CarrierKind, CipherId, CipherKey, MethodId, MethodKey
-from cipherstitch.container import Capacity, Group, Step
+from cipherstitch.catalog import CarrierKind, CipherId, CipherKey, MethodKey
+from cipherstitch.container import Capacity, Group
 from cipherstitch.errors import (
     CapacityError,
     CipherStitchError,
@@ -32,7 +32,7 @@ from cipherstitch.errors import (
     UnsupportedFormatError,
     WeakPasswordError,
 )
-from cipherstitch.media import description, image, jpeg, precover
+from cipherstitch.media import description, precover
 from cipherstitch.methods import Embedded, Embedding, Opener, Tuning
 from cipherstitch.methods.trellis import TrellisChannel
 from cipherstitch.params import engine
@@ -40,6 +40,8 @@ from cipherstitch.params.settings import STANDARD as STANDARD_SETTINGS
 from cipherstitch.params.settings import Settings
 from cipherstitch.password import password_strength
 from cipherstitch.payload import HiddenFile
+from cipherstitch.recipients import frame as recipient_frame
+from cipherstitch.recipients import keys
 
 # The front ends' only API includes what each mode offers (offers.py).
 carrier_for_path = offers.carrier_for_path
@@ -56,22 +58,45 @@ unavailable_carriers = offers.unavailable_carriers
 unavailable_ciphers = offers.unavailable_ciphers
 unavailable_methods = offers.unavailable_methods
 
-new_passphrase = passphrase.generate
-new_keyfile = keyfiles.create
+# Keyfiles, passphrases and the key pairs of hiding for a public key (service_keys.py).
+check_keyfile = service_keys.check_keyfile
+check_recipient = service_keys.check_recipient
+new_keyfile = service_keys.new_keyfile
+new_passphrase = service_keys.new_passphrase
+new_private_key = service_keys.new_private_key
+read_public_key = service_keys.read_public_key
+read_recipient = service_keys.read_recipient
+save_public_key = service_keys.save_public_key
+short_fingerprint = service_keys.short_fingerprint
+unlock_private_key = service_keys.unlock_private_key
+
+# The names of the steps it reports (service_steps.py).
+compresses_carrier = service_steps.compresses_carrier
+hide_step_labels = service_steps.hide_step_labels
+kdf_name = service_steps.kdf_name
+reveal_step_labels = service_steps.reveal_step_labels
 
 # The types it takes and returns (service_types.py, split to keep this module under 800 lines).
 CarrierDetails = service_types.CarrierDetails
 Estimate = service_types.Estimate
 HideOptions = service_types.HideOptions
 ModeCapacity = service_types.ModeCapacity
+PrivateKeyFile = service_types.PrivateKeyFile
 ResearchReveal = service_types.ResearchReveal
 RevealResult = service_types.RevealResult
+
+# The keys of hiding for a public key, and what a frame's key exchange was (recipients/).
+KeyExchange = recipient_frame.KeyExchange
+KeyKind = keys.Kind
+PrivateKey = keys.PrivateKey
+PublicKey = keys.PublicKey
 
 ProgressCallback = Callable[[int, int, str], None]
 """Called as ``(step index, step count, step label)`` before each step, and once more with the
 last step just before the result is saved; may raise to abort (nothing is saved then)."""
 
 _SPACE_CACHE_SIZE = 8
+_RECIPIENT_PREFIX = recipient_frame.PREFIX_SIZE
 
 
 def unavailable_reason(options: HideOptions, carrier_path: PurePath | None = None) -> str | None:
@@ -81,6 +106,11 @@ def unavailable_reason(options: HideOptions, carrier_path: PurePath | None = Non
     if not carrier.is_available:
         return f"{carrier.label} carriers are not available yet"
 
+    recipient_problem = service_keys.recipient_problem(options)
+
+    if recipient_problem is not None:
+        return recipient_problem
+
     if not options.is_research:
         reason = standard.carrier_reason(options.carrier) or standard.cipher_reason(options.cipher)
 
@@ -88,7 +118,11 @@ def unavailable_reason(options: HideOptions, carrier_path: PurePath | None = Non
             return reason
 
     return availability.cipher_reason(options.cipher) or availability.mode_method_reason(
-        options.method, carrier_path, options.is_research, options.mode_settings
+        options.method,
+        carrier_path,
+        options.is_research,
+        options.mode_settings,
+        key_exchange=options.key_exchange,
     )
 
 
@@ -121,21 +155,6 @@ def describe_carrier(
     return CarrierDetails(described, space.capacity(0))
 
 
-def compresses_carrier(path: PurePath, method: MethodKey) -> bool:
-    """Whether describing or estimating ``path`` for ``method`` first compresses it to JPEG
-    (a camera RAW, or a PNG or TIFF for DCT), which can take a few seconds. It happens once
-    per version of the file. A RAW falls back to DCT, unless an extension's method takes it."""
-    suffix = path.suffix.lower()
-    is_raw = suffix in catalog.RAW_EXTENSIONS
-
-    if is_raw and not catalog.is_builtin_method(method):
-        embedding = methods.get(method)  # an extension's: only Research mode names one
-
-        return embedding is None or suffix not in embedding.inputs
-
-    return precover.is_precover(path) and (method == MethodId.DCT or is_raw)
-
-
 def estimate(
     carrier_path: Path, payload_name: str, payload_size: int, options: HideOptions
 ) -> Estimate:
@@ -158,7 +177,7 @@ def estimate(
     advised = risks.advised_size(options.method, space.elements, total, is_precover=is_precover)
 
     return Estimate(
-        required=_required(space, payload_name, payload_size, options.cipher),
+        required=_required(space, payload_name, payload_size, options),
         available=total,
         limit=None if options.is_research else advised,
         advised=advised,
@@ -178,8 +197,13 @@ def detection_risks(
     if estimate is not None and estimate.available:
         fill = risks.Fill(estimate.required, estimate.available, estimate.advised)
 
-    tuning = engine.tuning(options.mode_settings)
-    found = risks.detection_risks(options.method, carrier=carrier_path, fill=fill, tuning=tuning)
+    found = risks.detection_risks(
+        options.method,
+        carrier=carrier_path,
+        fill=fill,
+        tuning=engine.tuning(options.mode_settings),
+        key_exchange=options.key_exchange,
+    )
 
     if options.is_research and not catalog.is_builtin_method(options.method):
         return (*found, _extension_risk(options.method))
@@ -201,15 +225,19 @@ def is_conspicuous(estimate: Estimate) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class _Space:
-    """A carrier's capacity with no prefix, and after the 16-byte prefix both layouts write
-    (a nonce or a salt), and its counted values if the method is statistical."""
+    """A carrier's capacity with no prefix, after the 16-byte prefix of plain and password
+    frames (a nonce or a salt), and after a recipient frame's 32-byte prefix, 0 when the
+    channel holds none, and its counted values if the method is statistical."""
 
     plain: int
     salted: int
+    recipient: int
     elements: int | None
 
     def capacity(self, prefix_size: int) -> int:
-        return {0: self.plain, kdf.SALT_SIZE: self.salted}[prefix_size]
+        sizes = {0: self.plain, kdf.SALT_SIZE: self.salted, _RECIPIENT_PREFIX: self.recipient}
+
+        return sizes[prefix_size]
 
 
 def _space(embedding: Embedding, path: Path, tuning: Tuning = methods.STANDARD) -> _Space:
@@ -228,58 +256,16 @@ def _carrier_space(
     size, inode and ctime, since a copy that keeps the mtime (``cp -p``) still moves the
     ctime."""
     channel = opener(path, tuning)
+    plain, salted = channel.capacity(0), channel.capacity(kdf.SALT_SIZE)
+    holds_recipient = container.holds_prefix(channel, _RECIPIENT_PREFIX)
+    recipient = channel.capacity(_RECIPIENT_PREFIX) if holds_recipient else 0
 
-    return _Space(channel.capacity(0), channel.capacity(kdf.SALT_SIZE), _element_count(channel))
+    return _Space(plain, salted, recipient, _element_count(channel))
 
 
 def _element_count(channel: Capacity) -> int | None:
     """The values a statistical channel's capacity counts (risks.advised_size)."""
     return channel.element_count if isinstance(channel, TrellisChannel) else None
-
-
-def kdf_name(settings: Settings) -> str:
-    """The name of what derives the key at ``settings``, as the steps and the password meter
-    show it."""
-    return engine.kdf_profile(settings).function.label
-
-
-def hide_step_labels(
-    options: HideOptions, output_path: Path, carrier_path: PurePath | None = None
-) -> tuple[str, ...]:
-    """The steps of hiding, with compressing the carrier first when it is a precover."""
-    labels = {
-        Step.DERIVE_KEY: f"Deriving key · {kdf_name(options.mode_settings)}",
-        Step.ENCRYPT: f"Encrypting · {catalog.cipher(options.cipher).name}",
-        Step.EMBED: f"Embedding · {catalog.method(options.method).name}",
-    }
-    steps = container.hide_steps(encrypted=options.is_encrypted)
-    compressing = (
-        (f"Compressing {carrier_path.name} to JPEG",)
-        if carrier_path is not None and compresses_carrier(carrier_path, options.method)
-        else ()
-    )
-
-    return (*compressing, *(labels[step] for step in steps), _writing_label(output_path))
-
-
-def reveal_step_labels(
-    password: str | None, research: ResearchReveal | None = None
-) -> tuple[str, ...]:
-    """Standard mode tries every method and cipher. Research mode names the ones it tries."""
-    if research is None:
-        labels = {
-            Step.LOCATE: "Trying every method",
-            Step.DERIVE_KEY: f"Deriving key · {kdf_name(STANDARD_SETTINGS)}",
-            Step.DECRYPT: "Decrypting and verifying",
-        }
-    else:
-        labels = {
-            Step.LOCATE: f"Extracting · {catalog.method(research.method).name}",
-            Step.DERIVE_KEY: f"Deriving key · {kdf_name(research.settings)}",
-            Step.DECRYPT: f"Decrypting · {catalog.cipher(research.cipher).name}",
-        }
-
-    return tuple(labels[step] for step in container.reveal_steps(encrypted=bool(password)))
 
 
 def hide(
@@ -293,11 +279,12 @@ def hide(
     embedding = _checked_embedding(options, carrier_path, output_path)
     labels = hide_step_labels(options, output_path, carrier_path)
     report = _reporter(labels, on_progress)
-    steps = container.hide_steps(encrypted=options.is_encrypted)
+    key_exchange = options.key_exchange
+    steps = container.hide_steps(encrypted=options.is_encrypted, key_exchange=key_exchange)
     first = len(labels) - len(steps) - 1  # 1 when the carrier is compressed first
 
     _check_password(options)
-    keyfile_key = _keyfile_key(
+    keyfile_key = service_keys.keyfile_key(
         options.keyfile, is_encrypted=options.is_encrypted, has_password=bool(options.password)
     )
 
@@ -307,11 +294,16 @@ def hide(
     settings = options.mode_settings
     channel = embedding.open(carrier_path, engine.tuning(settings, options.method))
 
-    if container.framing_size(channel, hidden.name, options.cipher) > channel.capacity(0):
+    if key_exchange is not None and not container.holds_prefix(channel, _RECIPIENT_PREFIX):
+        raise NotAvailableError(container.NO_RECIPIENT_PREFIX)
+
+    framing = container.framing_size(channel, hidden.name, options.cipher, key_exchange)
+
+    if framing > channel.capacity(0):
         method = catalog.method(options.method).name
         raise CapacityError(f"{carrier_path.name} is too small to hide a file with {method}")
 
-    limit = container.max_data_size(channel, hidden.name, options.cipher)
+    limit = container.max_data_size(channel, hidden.name, options.cipher, key_exchange)
 
     if len(hidden.data) > limit:
         raise CapacityError(
@@ -332,6 +324,7 @@ def hide(
         profile=engine.kdf_profile(settings),
         is_masked=engine.is_masked(settings),
         keyfile_key=keyfile_key,
+        recipient=options.recipient,
     )
 
     last_step = len(labels) - 1
@@ -346,11 +339,14 @@ def reveal(
     on_progress: ProgressCallback | None = None,
     research: ResearchReveal | None = None,
     keyfile: Path | None = None,
+    *,
+    private_key: PrivateKey | PrivateKeyFile | None = None,
 ) -> RevealResult:
     """Extract the hidden file into ``output_dir``, made if missing. Never overwrites an
     existing file. Standard mode tries every method but the Experimental ones and every
     cipher at Standard's settings (``research`` left out), Research mode only what
-    ``research`` names. Every failure to find
+    ``research`` names. A ``private_key`` (a key file is unlocked first) opens payloads
+    hidden for its public key, after the password's if both are given. Every failure to find
     a payload is the same :class:`NoHiddenDataError`."""
     _check_carrier_file(carrier_path)
 
@@ -358,14 +354,27 @@ def reveal(
         _check_research_reveal(research)
 
         if research.cipher == CipherId.NONE:
+            if private_key is not None:
+                raise NotAvailableError(service_keys.PRIVATE_KEY_NEEDS_A_CIPHER)
+
             password = None  # a plain frame takes none: no key steps
 
     is_encrypted = research is None or research.cipher != CipherId.NONE
-    keyfile_key = _keyfile_key(keyfile, is_encrypted=is_encrypted, has_password=bool(password))
+    keyfile_key = service_keys.keyfile_key(
+        keyfile, is_encrypted=is_encrypted, has_password=bool(password)
+    )
     settings = STANDARD_SETTINGS if research is None else research.settings
-    labels = reveal_step_labels(password, research)
+    labels = reveal_step_labels(password, research, private_key)
     report = _reporter(labels, on_progress)
-    steps = container.reveal_steps(encrypted=bool(password))
+    steps = container.reveal_steps(
+        encrypted=bool(password), has_private_key=private_key is not None
+    )
+    first = len(labels) - len(steps)  # 1 when a key file is unlocked first
+
+    if first:
+        report(0)
+
+    key = service_keys.unlocked_key(private_key)
     method = None if research is None else research.method
     groups, missing = _open_groups(carrier_path, engine.tuning(settings, method), method)
 
@@ -373,20 +382,24 @@ def reveal(
         revealed = container.reveal(
             groups,
             password,
-            lambda step: report(steps.index(step)),
+            lambda step: report(first + steps.index(step)),
             engine.kdf_profile(settings),
             None if research is None else research.cipher,
             engine.is_masked(settings),
             keyfile_key=keyfile_key,
+            private_key=key,
         )
     except NoHiddenDataError as exc:
-        # One of the channels skipped for a missing extra may hold the payload. A payload
-        # found damaged needs no hint.
-        if not missing or not str(exc).startswith(payload.NOT_FOUND_MESSAGE):
+        # A key alone gets its own wording, and one of the channels skipped for a missing
+        # extra may hold the payload. A payload found damaged needs neither.
+        is_key_only = key is not None and not password
+
+        if not payload.is_not_found(exc) or not (missing or is_key_only):
             raise
 
+        message = payload.KEY_NOT_FOUND_MESSAGE if is_key_only else payload.NOT_FOUND_MESSAGE
         hint = ". ".join(h for h in (exc.hint, *missing) if h)
-        raise NoHiddenDataError(payload.NOT_FOUND_MESSAGE, hint) from exc
+        raise NoHiddenDataError(message, hint or None) from exc
 
     report(len(labels) - 1)
     hidden = revealed.file
@@ -414,7 +427,11 @@ def reveal(
         raise
 
     return RevealResult(
-        path=target, size=len(hidden.data), method=revealed.method, cipher=revealed.cipher
+        path=target,
+        size=len(hidden.data),
+        method=revealed.method,
+        cipher=revealed.cipher,
+        key_exchange=revealed.key_exchange,
     )
 
 
@@ -426,20 +443,34 @@ def capacity(carrier_path: str | Path, *, research: bool = False) -> int:
 
 
 def mode_capacity(
-    carrier_path: Path, *, research: bool = False, with_extensions: bool = True
+    carrier_path: Path,
+    *,
+    research: bool = False,
+    with_extensions: bool = True,
+    key_exchange: KeyExchange | None = None,
 ) -> ModeCapacity:
     """The mode's default method for the carrier and what a payload may take with it: in
     Standard mode the advised size, Standard's limit, which is at most the capacity, and in
     Research mode the capacity at Research's default settings. Raises
     :class:`NotAvailableError` with the reason when the mode can't hide in the carrier.
     ``with_extensions`` (Research mode) lets an extension's method be the default for a file
-    no built-in method takes, which loads the extensions."""
+    no built-in method takes, which loads the extensions. With a public key's
+    ``key_exchange``, the size is less what its recipient frame takes beyond a password
+    frame, so that the framing comes out of it as a password's does."""
     _check_carrier_file(carrier_path)
     found, embedding = availability.default_embedding(
-        carrier_path, is_research=research, with_extensions=research and with_extensions
+        carrier_path,
+        is_research=research,
+        with_extensions=research and with_extensions,
+        key_exchange=key_exchange,
     )
     options = HideOptions(found.kind, embedding.method, is_research=research)
     reason = unavailable_reason(options, carrier_path)
+
+    if reason is None and key_exchange is not None:  # the cover rules for its frame
+        reason = availability.mode_method_reason(
+            embedding.method, carrier_path, research, STANDARD_SETTINGS, key_exchange=key_exchange
+        )
 
     if reason is not None:
         raise NotAvailableError(_missing_extra(found, carrier_path, research) or reason)
@@ -449,6 +480,9 @@ def mode_capacity(
     is_precover = precover.is_precover(carrier_path)
     advised = risks.advised_size(embedding.method, space.elements, total, is_precover=is_precover)
     size = total if research or advised is None else advised
+
+    if key_exchange is not None:
+        size = service_keys.room_for_key(space, size, key_exchange)
 
     return ModeCapacity(embedding.method, size)
 
@@ -475,15 +509,21 @@ def hide_file(
     *,
     research: bool = False,
     keyfile: str | Path | None = None,
+    recipient: str | Path | None = None,
 ) -> None:
     """Hide a file in a carrier, encrypted and scattered where possible. The method is the
     carrier type's first one that fits. Standard mode needs a very strong ``password``. With
-    ``research``, a file hidden without a password is plain, and a password must still be
-    strong: Research's default ``crypto.minpw`` (lower it through :func:`hide_options`).
-    A ``keyfile`` joins the password."""
+    ``research``, a file hidden without a password or a recipient is plain, and a password
+    must still be strong: Research's default ``crypto.minpw`` (lower it through
+    :func:`hide_options`). A ``keyfile`` joins the password. A ``recipient`` hides the file
+    for that public key instead of a password: its text, a ``str`` starting ``ciphst1`` or
+    ``ciphstpq1`` (whitespace and case aside), or else the path of its .cspub file, as a
+    ``str`` or a ``Path``."""
     carrier, secret, output = Path(carrier_path), Path(secret_path), Path(output_path)
-    cipher = catalog.DEFAULT_CIPHER if password is not None or not research else CipherId.NONE
-    options = hide_options(carrier, output, cipher, is_research=research)
+    public_key = None if recipient is None else read_recipient(recipient)
+    is_encrypted = password is not None or public_key is not None or not research
+    cipher = catalog.DEFAULT_CIPHER if is_encrypted else CipherId.NONE
+    options = hide_options(carrier, output, cipher, is_research=research, recipient=public_key)
     keyfile_path = None if keyfile is None else Path(keyfile)
     options = replace(options, password=password, keyfile=keyfile_path)
     hide(carrier, read_payload(secret), output, options)
@@ -498,10 +538,11 @@ def hide_options(
     carrier: CarrierKind | None = None,
     is_research: bool = False,
     settings: Settings = STANDARD_SETTINGS,
+    recipient: PublicKey | None = None,
 ) -> HideOptions:
-    """Options (without the password) for hiding in ``carrier_path``, checked before any
-    work: by default the method is the carrier type's first one the mode (and Research's
-    ``settings``) allows that writes ``output_path``'s format."""
+    """Options (without the password) for hiding in ``carrier_path``, for ``recipient`` if
+    given, checked before any work: by default the method is the carrier type's first one the
+    mode (and Research's ``settings``) allows that writes ``output_path``'s format."""
     found = availability.carrier_for_path(carrier_path, is_research=is_research)
 
     if carrier is not None and (found is None or found.kind != carrier):
@@ -516,13 +557,16 @@ def hide_options(
             is_research=is_research,
             settings=settings,
             with_extensions=is_research,
+            key_exchange=None if recipient is None else KeyExchange.CLASSICAL,
         )
         method = embedding.method
 
     if found is None:
         raise availability.unsupported_carrier(carrier_path)
 
-    options = HideOptions(found.kind, method, cipher, is_research=is_research, settings=settings)
+    options = HideOptions(
+        found.kind, method, cipher, is_research=is_research, settings=settings, recipient=recipient
+    )
     _checked_embedding(options, carrier_path, output_path)
 
     return options
@@ -548,12 +592,21 @@ def reveal_file(
     password: str | None = None,
     *,
     keyfile: str | Path | None = None,
+    private_key: str | Path | None = None,
+    passphrase: str | None = None,
 ) -> Path:
     """Extract the hidden file into ``output_dir``, made if missing, and return its path:
-    Standard mode's Reveal, with the ``keyfile`` used to hide, if any."""
-    keyfile_path = None if keyfile is None else Path(keyfile)
+    Standard mode's Reveal, with the ``keyfile`` used to hide, if any. A file hidden for a
+    public key reveals with its ``private_key`` file and that file's ``passphrase``."""
+    if (private_key is None) != (passphrase is None):
+        raise CipherStitchError("A private key and its passphrase go together")
 
-    return reveal(Path(carrier_path), Path(output_dir), password, keyfile=keyfile_path).path
+    keyfile_path = None if keyfile is None else Path(keyfile)
+    key = None if private_key is None else PrivateKeyFile(Path(private_key), passphrase or "")
+
+    return reveal(
+        Path(carrier_path), Path(output_dir), password, keyfile=keyfile_path, private_key=key
+    ).path
 
 
 def _check_research_reveal(research: ResearchReveal) -> None:
@@ -580,39 +633,22 @@ def _refuse_unknown_ids(options: HideOptions) -> None:
         raise NotAvailableError(reason)
 
 
-def _required(space: Capacity, name: str, size: int, cipher_id: CipherKey) -> int:
-    """The carrier space a ``size``-byte file named ``name`` takes, framing and sealing
-    included: more than the capacity when even the framing does not fit."""
-    return container.framing_size(space, name, cipher_id) + size
+def _required(space: Capacity, name: str, size: int, options: HideOptions) -> int:
+    """The carrier space a ``size``-byte file named ``name`` takes with ``options``, framing
+    and sealing included: more than the capacity when even the framing does not fit."""
+    return container.framing_size(space, name, options.cipher, options.key_exchange) + size
 
 
 def _check_password(options: HideOptions) -> None:
     """Standard mode needs a very strong password, Research mode the strength its settings
-    set."""
-    if not options.is_encrypted:
+    set. A hide for a recipient takes none."""
+    if not options.is_encrypted or options.recipient is not None:
         return
 
     minimum = options.min_password_strength
 
     if password_strength(options.password or "") < minimum:
         raise WeakPasswordError(standard.weak_password(minimum, is_research=options.is_research))
-
-
-def check_keyfile(path: Path) -> None:
-    """Raises why ``path`` can't be a keyfile: a front end checks it as it is chosen, or before
-    asking for the password."""
-    keyfiles.read_key(path)
-
-
-def _keyfile_key(keyfile: Path | None, *, is_encrypted: bool, has_password: bool) -> bytes | None:
-    """The keyfile's key, read before any work. A keyfile only adds to a password."""
-    if keyfile is None:
-        return None
-
-    if not (is_encrypted and has_password):
-        raise CipherStitchError("A keyfile needs a password and encryption")
-
-    return keyfiles.read_key(keyfile)
 
 
 def _check_advised_limit(
@@ -625,7 +661,7 @@ def _check_advised_limit(
         channel.capacity(0),
         is_precover=precover.is_precover(carrier_path),
     )
-    required = _required(channel, hidden.name, len(hidden.data), options.cipher)
+    required = _required(channel, hidden.name, len(hidden.data), options)
     excess = 0 if allowed is None else required - allowed
 
     if excess > 0:
@@ -726,15 +762,6 @@ def _save(embedded: Embedded, output_path: Path, before_replacing: Callable[[], 
         partial.replace(target)
     finally:
         partial.unlink(missing_ok=True)
-
-
-_FORMAT_NAMES = {**image.OUTPUT_FORMATS, **jpeg.OUTPUT_FORMATS}
-
-
-def _writing_label(output_path: Path) -> str:
-    suffix = output_path.suffix.lower()
-
-    return f"Writing {_FORMAT_NAMES.get(suffix, suffix[1:].upper())}"
 
 
 def _reporter(

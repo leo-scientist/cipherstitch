@@ -11,6 +11,7 @@ from cipherstitch.errors import NotAvailableError, UnsupportedFormatError
 from cipherstitch.methods import Embedding
 from cipherstitch.params.settings import STANDARD as STANDARD_SETTINGS
 from cipherstitch.params.settings import Settings
+from cipherstitch.recipients.frame import KeyExchange
 
 # Moved to the leaf module files.py, so that the engine can use it. The service still calls it
 # from here.
@@ -115,19 +116,27 @@ def method_reason(method_id: MethodKey, carrier_path: PurePath | None) -> str | 
 
 
 def mode_method_reason(
-    method_id: MethodKey, carrier_path: PurePath | None, is_research: bool, settings: Settings
+    method_id: MethodKey,
+    carrier_path: PurePath | None,
+    is_research: bool,
+    settings: Settings,
+    *,
+    key_exchange: KeyExchange | None = None,
 ) -> str | None:
     """:func:`method_reason`; in Standard mode the method's tier speaks first. The mode's
     cover rules speak last, after the file's type, so that the suffix and extra checks speak
-    before them."""
+    before them. ``key_exchange``: for a recipient frame, whose wider lead the flat-cover
+    rule counts."""
     tier_reason = None if is_research else standard.method_reason(method_id)
     reason = tier_reason or method_reason(method_id, carrier_path)
 
     if reason is not None or carrier_path is None:
         return reason
 
+    rules = cover_rules(is_research, settings)
+
     return regular_file_problem(carrier_path) or standard.cover_reason(
-        method_id, Path(carrier_path), cover_rules(is_research, settings)
+        method_id, Path(carrier_path), rules, key_exchange=key_exchange
     )
 
 
@@ -170,12 +179,14 @@ def default_embedding(
     is_research: bool | None = None,
     settings: Settings = STANDARD_SETTINGS,
     with_extensions: bool = False,
+    key_exchange: KeyExchange | None = None,
 ) -> tuple[catalog.Carrier, Embedding]:
     """The carrier type of ``carrier_path`` and its first available method that can use it
-    (and write ``output``'s format, if given). With a mode, the first one the mode allows; if
-    it allows none, validating the first usable one names the reason. ``with_extensions``
-    (Research mode) adds the extensions' suffixes, and their methods for a file no built-in
-    method can use: they are never the default otherwise, nor loaded for it."""
+    (and write ``output``'s format, if given). With a mode, the first one the mode allows (for
+    a recipient frame with ``key_exchange``); if it allows none, validating the first usable
+    one names the reason. ``with_extensions`` (Research mode) adds the extensions' suffixes,
+    and their methods for a file no built-in method can use: they are never the default
+    otherwise, nor loaded for it."""
     carrier = carrier_for_path(carrier_path, is_research=with_extensions)
 
     if carrier is None:
@@ -190,7 +201,10 @@ def default_embedding(
         usable = [
             embedding
             for embedding in usable
-            if mode_method_reason(embedding.method, carrier_path, is_research, settings) is None
+            if mode_method_reason(
+                embedding.method, carrier_path, is_research, settings, key_exchange=key_exchange
+            )
+            is None
         ] or usable
 
     if not usable:

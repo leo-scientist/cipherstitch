@@ -375,7 +375,7 @@ class RevealPage(OperationPage):
         that ran. A payload found damaged says so, with nothing to check."""
         if not isinstance(error, NoHiddenDataError):
             self.footer.set_status("error", error_message(error))
-        elif str(error).startswith(payload.NOT_FOUND_MESSAGE):
+        elif payload.is_not_found(error):
             self._show_error((f"{error}.",), self._failure_hints)
         else:
             self._show_error((f"{error}.",))

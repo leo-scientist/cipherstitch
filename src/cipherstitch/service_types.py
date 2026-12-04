@@ -1,5 +1,6 @@
-"""What the service takes and returns: hide options, Research reveals, estimates and results.
-The service re-exports them, so the front ends use them as ``service.HideOptions`` and so on."""
+"""What the service takes and returns: hide options, Research reveals, private key files,
+estimates and results. The service re-exports them, so the front ends use them as
+``service.HideOptions`` and so on."""
 
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -8,12 +9,15 @@ from cipherstitch import catalog, standard
 from cipherstitch.catalog import CarrierKind, CipherId, CipherKey, MethodId, MethodKey
 from cipherstitch.params.settings import STANDARD as STANDARD_SETTINGS
 from cipherstitch.params.settings import Settings
+from cipherstitch.recipients.frame import KeyExchange
+from cipherstitch.recipients.keys import PublicKey
 
 
 @dataclass(frozen=True, slots=True)
 class HideOptions:
     """What to hide with: Standard mode's rules unless ``is_research``. Only Research mode
-    reads ``settings``. ``keyfile`` joins the password (keyfiles.py)."""
+    reads ``settings``. ``keyfile`` joins the password (keyfiles.py). A ``recipient`` hides for
+    that public key instead of a password, with no keyfile, and never without a cipher."""
 
     carrier: CarrierKind = CarrierKind.IMAGE
     method: MethodKey = MethodId.LSB
@@ -22,10 +26,16 @@ class HideOptions:
     is_research: bool = False
     settings: Settings = STANDARD_SETTINGS
     keyfile: Path | None = None
+    recipient: PublicKey | None = None
 
     @property
     def is_encrypted(self) -> bool:
         return self.cipher != CipherId.NONE
+
+    @property
+    def key_exchange(self) -> KeyExchange | None:
+        """The key exchange of a hide for a ``recipient``, none with a password or none at all."""
+        return None if self.recipient is None else KeyExchange.CLASSICAL
 
     @property
     def mode_settings(self) -> Settings:
@@ -35,10 +45,16 @@ class HideOptions:
     @property
     def min_password_strength(self) -> int:
         """The zxcvbn score an encrypting hide needs: Standard's, or ``crypto.minpw``."""
-        if not self.is_research:
-            return standard.MIN_PASSWORD_STRENGTH
+        return min_password_strength(self.is_research, self.settings)
 
-        return int(self.settings["crypto.minpw"])
+
+def min_password_strength(is_research: bool, settings: Settings) -> int:
+    """The zxcvbn score a mode needs of a password, or of a private key's passphrase:
+    Standard's, or Research's ``crypto.minpw``."""
+    if not is_research:
+        return standard.MIN_PASSWORD_STRENGTH
+
+    return int(settings["crypto.minpw"])
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,11 +102,21 @@ class ResearchReveal:
 
 
 @dataclass(frozen=True, slots=True)
+class PrivateKeyFile:
+    """A private key file and its passphrase, which :func:`service.reveal` unlocks as its
+    first step. A front end that keeps a key unlocked passes the ``PrivateKey`` instead."""
+
+    path: Path
+    passphrase: str = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
 class RevealResult:
     path: Path
     size: int
     method: MethodKey
     cipher: CipherKey
+    key_exchange: KeyExchange | None = None  # a payload hidden for a public key's
 
     @property
     def is_integrity_verified(self) -> bool:

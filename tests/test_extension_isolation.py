@@ -51,6 +51,25 @@ def test_standard_mode_never_loads_the_extensions(make_image: ImageFactory, tmp_
 
 
 @pytest.mark.usefixtures("refuse_loading")
+def test_standard_mode_hides_for_a_public_key_without_loading_the_extensions(
+    make_image: ImageFactory, tmp_path: Path
+) -> None:
+    cover, output = make_image(), tmp_path / "out.png"
+    key = service.PrivateKey(service.KeyKind.CLASSICAL, bytes(range(32)))
+    options = service.hide_options(cover, output, CipherId.AES_GCM, recipient=key.public_key())
+    estimate = service.estimate(cover, FILE.name, len(FILE.data), options)
+    room = service.mode_capacity(cover, key_exchange=service.KeyExchange.CLASSICAL)
+
+    assert room.size > estimate.required
+    assert service.detection_risks(options, cover, estimate) == ()
+
+    service.hide(cover, FILE, output, options)
+    revealed = service.reveal(output, tmp_path / "out", private_key=key)
+
+    assert revealed.path.read_bytes() == FILE.data
+
+
+@pytest.mark.usefixtures("refuse_loading")
 def test_standard_mode_refuses_extension_ids_unseen(
     make_image: ImageFactory, tmp_path: Path
 ) -> None:

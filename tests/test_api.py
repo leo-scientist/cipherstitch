@@ -1,4 +1,5 @@
-"""The package's own API: ``cipherstitch.capacity``, ``hide_file`` and ``reveal_file``."""
+"""The package's own API: ``cipherstitch.capacity``, ``hide_file`` and ``reveal_file``, with
+a password or for a public key."""
 
 from pathlib import Path
 
@@ -102,3 +103,62 @@ def test_hide_file_raises_the_exported_error_for_a_standard_refusal(
 
     with pytest.raises(cipherstitch.NotAvailableError, match=standard.OFF):
         cipherstitch.hide_file(cover, secret_file, tmp_path / "cover-2.txt", PASSWORD)
+
+
+def test_the_api_hides_for_a_public_key(
+    make_image: ImageFactory, secret_file: Path, tmp_path: Path
+) -> None:
+    """The recipient's key as text (whitespace and case aside), or its .cspub file's path as a
+    str or a Path. The private key file and its passphrase reveal it, and nothing else does."""
+    key_path, cspub = tmp_path / "me.cskey", tmp_path / "me.cspub"
+    public = service.new_private_key(key_path, PASSWORD).public_key()
+    service.save_public_key(cspub, public)
+    cover = make_image(size=(320, 240))
+
+    recipients: tuple[str | Path, ...] = (f" {public.text.upper()}\n", str(cspub), cspub)
+
+    for index, recipient in enumerate(recipients):
+        output = tmp_path / f"out-{index}.png"
+        cipherstitch.hide_file(cover, secret_file, output, recipient=recipient)
+
+        with pytest.raises(cipherstitch.NoHiddenDataError):
+            cipherstitch.reveal_file(output, tmp_path / "wrong", PASSWORD)
+
+        revealed = cipherstitch.reveal_file(
+            str(output), tmp_path / f"out-{index}", private_key=str(key_path), passphrase=PASSWORD
+        )
+
+        assert revealed.read_bytes() == secret_file.read_bytes()
+
+
+def test_the_api_raises_the_exported_key_errors(
+    make_image: ImageFactory, secret_file: Path, tmp_path: Path
+) -> None:
+    cover, output, key_path = make_image(size=(320, 240)), tmp_path / "out.png", tmp_path / "k"
+    public = service.new_private_key(key_path, PASSWORD).public_key()
+    damaged = public.text[:-1] + ("q" if public.text[-1] != "q" else "p")
+
+    not_a_key = tmp_path / "hello.cspub"
+    not_a_key.write_text("hello", encoding="utf-8")
+
+    with pytest.raises(cipherstitch.InvalidPublicKeyError, match=r"^hello\.cspub isn't a Ciph"):
+        cipherstitch.hide_file(cover, secret_file, output, recipient=str(not_a_key))
+
+    with pytest.raises(FileNotFoundError):  # not key text, so a path
+        cipherstitch.hide_file(cover, secret_file, output, recipient="hello")
+
+    with pytest.raises(cipherstitch.DamagedPublicKeyError, match=r"^This public key is damaged"):
+        cipherstitch.hide_file(cover, secret_file, output, recipient=damaged)
+
+    with pytest.raises(cipherstitch.NotAvailableError, match=r"^Hide with a password or a public"):
+        cipherstitch.hide_file(cover, secret_file, output, PASSWORD, recipient=public.text)
+
+    cipherstitch.hide_file(cover, secret_file, output, recipient=public.text)
+
+    with pytest.raises(cipherstitch.UnlockError, match=r"^Couldn't unlock k\. The passphrase"):
+        cipherstitch.reveal_file(
+            output, tmp_path, private_key=key_path, passphrase=f"not {PASSWORD}"
+        )
+
+    with pytest.raises(cipherstitch.CipherStitchError, match=r"its passphrase go together$"):
+        cipherstitch.reveal_file(output, tmp_path, private_key=key_path)

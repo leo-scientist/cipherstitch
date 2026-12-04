@@ -15,6 +15,7 @@ from cipherstitch.container import Candidate, UnitOrder
 from cipherstitch.errors import CipherStitchError
 from cipherstitch.media import audio, image
 from cipherstitch.password import STRENGTH_GUESSES, STRENGTH_LABELS
+from cipherstitch.recipients.frame import KeyExchange
 from cipherstitch.sizes import format_size
 
 MIN_PASSWORD_STRENGTH = 4
@@ -114,12 +115,17 @@ def unknown_cipher_reason(cipher_id: CipherKey) -> str | None:
 
 
 def cover_reason(
-    method_id: MethodKey, carrier_path: Path, rules: CoverRules = STANDARD_COVERS
+    method_id: MethodKey,
+    carrier_path: Path,
+    rules: CoverRules = STANDARD_COVERS,
+    *,
+    key_exchange: KeyExchange | None = None,
 ) -> str | None:
     """Why the mode's ``rules`` refuse this cover for ``method_id``: from its header, then
-    from its content (decoded once per version of the file)."""
+    from its content (decoded once per version of the file), for a recipient frame with
+    ``key_exchange``."""
     try:
-        problem = _cover_problem(method_id, carrier_path, rules)
+        problem = _cover_problem(method_id, carrier_path, rules, key_exchange)
     except (OSError, CipherStitchError):
         return None  # unreadable: opening the carrier reports why
 
@@ -129,12 +135,13 @@ def cover_reason(
     return f"{OFF if rules.is_standard else RESEARCH_OFF}: {problem}"
 
 
-def weak_password(minimum: int, *, is_research: bool) -> str:
-    """Why a password weaker than ``minimum`` (a zxcvbn score) is refused."""
+def weak_password(minimum: int, *, is_research: bool, what: str = "password") -> str:
+    """Why a password (or ``what`` else, a private key's passphrase) weaker than ``minimum``
+    (a zxcvbn score) is refused."""
     needs = "The Research parameters need" if is_research else "Standard mode needs"
     strength = STRENGTH_LABELS[minimum].lower()
 
-    return f"{needs} a {strength} password. Try a few uncommon words or a longer random string"
+    return f"{needs} a {strength} {what}. Try a few uncommon words or a longer random string"
 
 
 def password_minimum(minimum: int, *, is_research: bool) -> str:
@@ -186,7 +193,9 @@ def _standard_inputs(method_id: MethodKey) -> tuple[str, ...]:
     return embedding.inputs
 
 
-def _cover_problem(method_id: MethodKey, carrier_path: Path, rules: CoverRules) -> str | None:
+def _cover_problem(
+    method_id: MethodKey, carrier_path: Path, rules: CoverRules, key_exchange: KeyExchange | None
+) -> str | None:
     if method_id in (MethodId.LSB, MethodId.LSB_REPLACEMENT):
         problem = None if rules.allows_lossy else _image_problem(image.info(carrier_path))
     elif method_id == MethodId.AUDIO_LSB:
@@ -204,7 +213,7 @@ def _cover_problem(method_id: MethodKey, carrier_path: Path, rules: CoverRules) 
     if risks.keeps_one_picture(method_id, carrier_path):
         return _ONE_PICTURE
 
-    flat = risks.flat_cover(method_id, carrier_path)
+    flat = risks.flat_cover(method_id, carrier_path, key_exchange=key_exchange)
 
     if flat is None:
         return None

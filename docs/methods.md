@@ -27,17 +27,20 @@ an Experimental baseline that any detector should find.
 
 The capacity is the raw room in the carrier. The payload also carries its file name, a
 small frame and 16 random bytes (a nonce, or the salt when it is encrypted), plus the
-cipher overhead when it is encrypted. The app's capacity meter and `ciphst hide`
-account for all of it.
+cipher overhead when it is encrypted. A file hidden for a public key carries 32 bytes in
+place of the salt (its key exchange, which looks random), so it takes 16 bytes more. The
+app's capacity meter and `ciphst hide` account for all of it.
 
 ## Keyed and public order
 
 Image LSB, audio LSB and DCT spread the payload over the whole carrier, so the changes do
 not cluster. With a password the order is derived from it (see
 [Keyed order](format.md#keyed-order)), and only someone who knows the password can tell
-which values hold the payload. Without one they use a fixed public order, which anyone
-who knows the format can follow. The 16 random bytes stored before the payload (the
-nonce, or the salt) are spread over the carrier too, at fixed positions.
+which values hold the payload. For a public key it is derived from the key exchange, which
+only the private key's holder can repeat. Without either they use a fixed public order,
+which anyone who knows the format can follow. The random bytes stored before the payload
+(the nonce, the salt or a public key's 32 bytes) are spread over the carrier too, at fixed
+positions.
 
 Zero-width characters use the keyed order when the payload is encrypted. Without
 encryption they store it in sequence, from the first insertion point on. The other
@@ -101,8 +104,9 @@ writer may change any set of values that gives the right syndrome:
   would sit mostly on such values (a white band with Research's sequential units, say)
   holds nothing, since no write could succeed.
 - The nonce or salt takes a *lead* of up to 16 384 values at fixed positions spread over
-  the carrier. The first 70 bytes of the rest, which hold the header, take up to 65 536
-  more, so a header reads the same whatever follows it (see
+  the carrier. A public key's 32 bytes take the same values in a code of twice the bits,
+  which makes about twice the changes there. The first 70 bytes of the rest, which hold
+  the header, take up to 65 536 more, so a header reads the same whatever follows it (see
   [Trellis channels](format.md#trellis-channels)).
 - **Speed and memory** on a 12-megapixel PNG (Apple M3 Pro): hiding 0.7% of the capacity
   takes about 6 s and 1 GB, and 5% about 11 s and 1.4 GB. A 25-megapixel picture takes
@@ -185,7 +189,7 @@ so.
 
 - The stream's bits overwrite the lowest bit of each colour value, red, green and blue of
   every pixel, row by row, numbered as for [LSB](#lsb). The prefix takes the first 128
-  values and the body follows in sequence.
+  values (256 for a public key's 32 bytes) and the body follows in sequence.
 - The order is never keyed, with or without a password, and nothing weighs where the
   changes go. Half of the values it writes change, and each change moves a value within
   its pair (2k and 2k + 1).
@@ -237,9 +241,10 @@ by one over syndrome-trellis codes (Filler, Judas and Fridrich, 2011):
   - Neither was measured against detectors.
   - An [extension](extensions.md#cost-functions) can add its own cost functions, which
     follow these as experimental options. Polarization and rounding errors tilt them too.
-- **Capacity:** 0.8 bit per non-zero AC coefficient outside the *lead*. The lead holds a
-  fixed 16 bytes in up to 16 384 coefficients, an eighth of a small JPEG (see
-  [Trellis channels](format.md#trellis-channels)).
+- **Capacity:** 0.8 bit per non-zero AC coefficient outside the *lead*. The lead holds
+  16 bytes, or a public key's 32, in up to 16 384 coefficients, an eighth of a small JPEG
+  (see [Trellis channels](format.md#trellis-channels)). The 16 more of a public key count
+  against the capacity as payload bytes do.
 - **Speed and memory** on a 12-megapixel JPEG (Apple M3 Pro): hiding 5% of the capacity
   takes about 3 s and 290 MB of arrays for a typical photo, and about 4.5 s for a noisy
   high-quality one. At half the capacity or more it takes up to 18 s and 850 MB.
