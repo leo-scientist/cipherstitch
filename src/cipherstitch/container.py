@@ -4,7 +4,7 @@ import hashlib
 import os
 import struct
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum, StrEnum, auto
 from typing import Protocol, assert_never, runtime_checkable
 
@@ -12,12 +12,16 @@ from cipherstitch import catalog, ciphers, kdf, payload
 from cipherstitch.catalog import CipherId, CipherKey, MethodId, MethodKey
 from cipherstitch.ciphers.base import Cipher
 from cipherstitch.errors import (
+    CapacityError,
     CipherStitchError,
     DecryptionError,
     NoHiddenDataError,
     NotAvailableError,
 )
 from cipherstitch.payload import HiddenFile
+from cipherstitch.recipients import frame as recipient_frame
+from cipherstitch.recipients.frame import KeyExchange
+from cipherstitch.recipients.keys import PrivateKey, PublicKey
 
 MAGIC = b"CPST"
 VERSION = 1
@@ -30,6 +34,10 @@ _RECORD_COUNTER = 1
 # Asks a channel for its units in sequence. Empty, so that it can never key an order:
 # feistel.Permutation refuses it.
 SEQUENTIAL_SEED = b""
+# A recipient frame's prefix is this much longer than a password frame's salt. These bytes
+# count against the body's room on every channel, even where a trellis lead holds them
+# outside the capacity: the lead's changes count as the body's do (docs/format.md#recipient-frames).
+RECIPIENT_EXTRA_SIZE = recipient_frame.PREFIX_SIZE - kdf.SALT_SIZE
 
 # Wire ids are part of the format: never renumber or reuse them. Id 2 is reserved. Built-ins
 # take 1–127, extensions declare their own in 128–254 (docs/format.md#ids).
@@ -185,6 +193,7 @@ class Revealed:
     file: HiddenFile
     method: MethodKey
     cipher: CipherKey
+    key_exchange: KeyExchange | None = None  # a recipient frame's, none for any other
 
 
 class Step(Enum):
@@ -199,35 +208,60 @@ class Step(Enum):
 
 StepCallback = Callable[[Step], None]
 
+RECIPIENT_NEEDS_A_CIPHER = "Hiding for a public key needs encryption"
+NOT_BOTH_KEYS = "Hide with a password or a public key, not both"
+RECIPIENT_TAKES_NO_KEYFILE = "A keyfile goes with a password, not a public key"
+NO_RECIPIENT_PREFIX = "This method can't hide for a public key: its channel holds no 32-byte prefix"
+
 
 def _ignore_step(_step: Step) -> None:
     return None
 
 
-def hide_steps(*, encrypted: bool) -> tuple[Step, ...]:
+def hide_steps(*, encrypted: bool, key_exchange: KeyExchange | None = None) -> tuple[Step, ...]:
+    """A recipient frame (``key_exchange``) derives no key from a password: its exchange takes
+    milliseconds, as part of encrypting."""
+    if key_exchange is not None:
+        return (Step.ENCRYPT, Step.EMBED)
+
     return (Step.DERIVE_KEY, Step.ENCRYPT, Step.EMBED) if encrypted else (Step.EMBED,)
 
 
-def reveal_steps(*, encrypted: bool) -> tuple[Step, ...]:
-    return (Step.LOCATE, Step.DERIVE_KEY, Step.DECRYPT) if encrypted else (Step.LOCATE,)
+def reveal_steps(*, encrypted: bool, has_private_key: bool = False) -> tuple[Step, ...]:
+    """``encrypted``: a password is given, so its key is derived. A private key decrypts with
+    no derivation (its file was unlocked before)."""
+    if encrypted:
+        return (Step.LOCATE, Step.DERIVE_KEY, Step.DECRYPT)
+
+    return (Step.LOCATE, Step.DECRYPT) if has_private_key else (Step.LOCATE,)
 
 
-def max_data_size(channel: Capacity, name: str, cipher_id: CipherKey) -> int:
-    """Largest file (in bytes) named ``name`` that fits into ``channel``."""
-    return max(channel.capacity(0) - framing_size(channel, name, cipher_id), 0)
+def max_data_size(
+    channel: Capacity, name: str, cipher_id: CipherKey, key_exchange: KeyExchange | None = None
+) -> int:
+    """Largest file (in bytes) named ``name`` that fits into ``channel``, in a recipient frame
+    with ``key_exchange``."""
+    return max(channel.capacity(0) - framing_size(channel, name, cipher_id, key_exchange), 0)
 
 
-def framing_size(channel: Capacity, name: str, cipher_id: CipherKey) -> int:
+def framing_size(
+    channel: Capacity, name: str, cipher_id: CipherKey, key_exchange: KeyExchange | None = None
+) -> int:
     """The space of ``channel.capacity(0)`` that a file named ``name`` takes besides its
     bytes: the capacity less the largest file that fits, or, when not even an empty file
-    fits, what an empty one needs, which is more than the capacity."""
+    fits, what an empty one needs, which is more than the capacity. With ``key_exchange``, a
+    recipient frame's: at least :data:`RECIPIENT_EXTRA_SIZE` bytes more than a password
+    frame's."""
     overhead = payload.record_overhead(name)
 
     if cipher_id == CipherId.NONE:
+        if key_exchange is not None:
+            raise CipherStitchError(RECIPIENT_NEEDS_A_CIPHER)
+
         return channel.capacity(0) - channel.capacity(NONCE_SIZE) + _PLAIN.size + overhead
 
     cipher = ciphers.get(cipher_id)
-    room = channel.capacity(kdf.SALT_SIZE) - cipher.sealed_size(_HEADER.size)
+    room = _encrypted_room(channel, key_exchange) - cipher.sealed_size(_HEADER.size)
     largest = _largest_record(cipher, room) - overhead
 
     if largest >= 0:
@@ -236,23 +270,46 @@ def framing_size(channel: Capacity, name: str, cipher_id: CipherKey) -> int:
     return channel.capacity(0) - room + cipher.sealed_size(overhead)
 
 
+def _encrypted_room(channel: Capacity, key_exchange: KeyExchange | None) -> int:
+    """The body bytes an encrypted frame may take: after the salt, or after a recipient
+    frame's prefix but never more than :data:`RECIPIENT_EXTRA_SIZE` bytes less."""
+    after_salt = channel.capacity(kdf.SALT_SIZE)
+
+    if key_exchange is None:
+        return after_salt
+
+    return min(channel.capacity(recipient_frame.PREFIX_SIZE), after_salt - RECIPIENT_EXTRA_SIZE)
+
+
 def hide[Output](
     channel: Channel[Output],
     file: HiddenFile,
     *,
     method: MethodKey,
     cipher_id: CipherKey,
-    password: str | None,
+    password: str | None = None,
     order: UnitOrder,
     on_step: StepCallback = _ignore_step,
     profile: kdf.Profile | None = None,
     is_masked: bool = True,
     keyfile_key: bytes | None = None,
+    recipient: PublicKey | None = None,
 ) -> Output:
     """``on_step`` runs before each stage of :func:`hide_steps` and may raise to abort.
     ``profile`` is the KDF's, Standard's if ``None``. ``is_masked`` off (Research) stores a
-    plain frame unmasked. ``keyfile_key`` joins the password (kdf.master_key)."""
+    plain frame unmasked. ``keyfile_key`` joins the password (kdf.master_key). A
+    ``recipient`` hides a recipient frame for that public key instead, with no password,
+    keyfile or KDF."""
     record = payload.pack_record(file)
+
+    if recipient is not None:
+        if password:
+            raise CipherStitchError(NOT_BOTH_KEYS)
+
+        if keyfile_key is not None:
+            raise CipherStitchError(RECIPIENT_TAKES_NO_KEYFILE)
+
+        return _hide_for_recipient(channel, record, recipient, method, cipher_id, order, on_step)
 
     if cipher_id == CipherId.NONE:
         on_step(Step.EMBED)
@@ -269,15 +326,56 @@ def hide[Output](
     master = kdf.master_key(password, salt, profile, keyfile_key)
 
     on_step(Step.ENCRYPT)
-    cipher = ciphers.get(cipher_id)
-    key = kdf.subkey(master, cipher_key_info(cipher.id), cipher.key_size)
-    header = _HEADER.pack(VERSION, cipher_wire_id(cipher_id), method_wire_id(method), len(record))
-    body = cipher.seal(key, _HEADER_COUNTER, header) + cipher.seal(key, _RECORD_COUNTER, record)
+    body = _sealed(master, cipher_id, method, record)
 
     on_step(Step.EMBED)
     seed = _body_seed(order, kdf.subkey(master, kdf.ORDER_SEED))
 
     return channel.write(salt, body, seed)
+
+
+def _hide_for_recipient[Output](
+    channel: Channel[Output],
+    record: bytes,
+    recipient: PublicKey,
+    method: MethodKey,
+    cipher_id: CipherKey,
+    order: UnitOrder,
+    on_step: StepCallback,
+) -> Output:
+    """A recipient frame: the exchange's 32-byte prefix, then a body sealed as a password
+    frame's, in the order the exchange keys (docs/format.md#recipient-frames)."""
+    if cipher_id == CipherId.NONE:
+        raise CipherStitchError(RECIPIENT_NEEDS_A_CIPHER)
+
+    if not holds_prefix(channel, recipient_frame.PREFIX_SIZE):  # it couldn't read the frame back
+        raise NotAvailableError(NO_RECIPIENT_PREFIX)
+
+    cipher = ciphers.get(cipher_id)
+    body_size = cipher.sealed_size(_HEADER.size) + cipher.sealed_size(len(record))
+    room = _encrypted_room(channel, KeyExchange.CLASSICAL)
+
+    if body_size > room:  # the channel's own check leaves out RECIPIENT_EXTRA_SIZE
+        available = max(room, 0)
+
+        raise CapacityError(f"Payload is {body_size} bytes, this carrier holds at most {available}")
+
+    on_step(Step.ENCRYPT)
+    prefix, keys = recipient_frame.for_recipient(recipient)
+    body = _sealed(keys.master, cipher_id, method, record)
+
+    on_step(Step.EMBED)
+
+    return channel.write(prefix, body, _body_seed(order, keys.order_seed))
+
+
+def _sealed(master: bytes, cipher_id: CipherKey, method: MethodKey, record: bytes) -> bytes:
+    """``seal(header) ‖ seal(record)`` with ``cipher_id``'s subkey of ``master``."""
+    cipher = ciphers.get(cipher_id)
+    key = kdf.subkey(master, cipher_key_info(cipher.id), cipher.key_size)
+    header = _HEADER.pack(VERSION, cipher_wire_id(cipher_id), method_wire_id(method), len(record))
+
+    return cipher.seal(key, _HEADER_COUNTER, header) + cipher.seal(key, _RECORD_COUNTER, record)
 
 
 Group = tuple[Channel[object], Sequence[Candidate]]
@@ -292,12 +390,15 @@ def reveal(
     cipher_id: CipherKey | None = None,
     is_masked: bool = True,
     keyfile_key: bytes | None = None,
+    *,
+    private_key: PrivateKey | None = None,
 ) -> Revealed:
     """See docs/format.md#revealing. ``on_step`` runs once before each stage of
     :func:`reveal_steps` and may raise to abort. ``profile`` is the KDF's, Standard's if
     ``None``. ``cipher_id`` limits it to that cipher (or to the plain frame), every installed
     one if ``None``. ``is_masked`` off (Research) reads plain frames unmasked. ``keyfile_key``
-    joins the password (kdf.master_key)."""
+    joins the password (kdf.master_key). A ``private_key`` opens recipient frames, after the
+    password's frames if both are given."""
     on_step(Step.LOCATE)
 
     if cipher_id in (None, CipherId.NONE):
@@ -306,11 +407,19 @@ def reveal(
         if revealed is not None:
             return revealed
 
-    if not password or cipher_id == CipherId.NONE:
+    if not (password or private_key is not None) or cipher_id == CipherId.NONE:
         raise NoHiddenDataError(payload.NOT_FOUND_MESSAGE)
 
     tried = ciphers.encrypting() if cipher_id is None else (ciphers.get(cipher_id),)
-    revealed = _reveal_encrypted(groups, password, on_step, profile, tried, keyfile_key)
+    revealed = None
+
+    if password:
+        revealed = _reveal_encrypted(groups, password, on_step, profile, tried, keyfile_key)
+
+    if revealed is None and private_key is not None:
+        # After a password, the password's path has reported decrypting.
+        on_decrypt = _ignore_step if password else on_step
+        revealed = _reveal_for_key(groups, private_key, on_decrypt, tried)
 
     if revealed is None:
         hint = ciphers.missing_hint() if cipher_id is None else None
@@ -363,7 +472,8 @@ def _reveal_encrypted(
             on_step(Step.DECRYPT)
             is_first = False
 
-        revealed = _try_candidates(channel, candidates, master, tried)
+        opening = _FrameOpening(kdf.SALT_SIZE, master, kdf.subkey(master, kdf.ORDER_SEED))
+        revealed = _try_candidates(channel, candidates, opening, tried)
 
         if revealed is not None:
             return revealed
@@ -371,19 +481,65 @@ def _reveal_encrypted(
     return None
 
 
+def _reveal_for_key(
+    groups: Sequence[Group],
+    private_key: PrivateKey,
+    on_step: StepCallback,
+    tried: Sequence[Cipher],
+) -> Revealed | None:
+    """No key derivation: one X25519 exchange per group that holds a recipient frame's
+    prefix."""
+    key = private_key.x25519()
+    is_first = True
+
+    for channel, candidates in groups:
+        prefix = read_prefix(channel, recipient_frame.PREFIX_SIZE)
+
+        if len(prefix) < recipient_frame.PREFIX_SIZE:
+            continue
+
+        if is_first:
+            on_step(Step.DECRYPT)
+            is_first = False
+
+        keys = recipient_frame.from_prefix(prefix, key)
+
+        if keys is None:
+            continue
+
+        opening = _FrameOpening(
+            recipient_frame.PREFIX_SIZE, keys.master, keys.order_seed, KeyExchange.CLASSICAL
+        )
+        revealed = _try_candidates(channel, candidates, opening, tried)
+
+        if revealed is not None:
+            return revealed
+
+    return None
+
+
+@dataclass(frozen=True, slots=True)
+class _FrameOpening:
+    """What opens an encrypted frame's body: the size of the prefix before it, the master key
+    of the ciphers' subkeys, the seed of the keyed order and a recipient frame's exchange."""
+
+    prefix_size: int
+    master: bytes = field(repr=False)
+    order_seed: bytes = field(repr=False)
+    key_exchange: KeyExchange | None = None
+
+
 def _try_candidates(
     channel: Channel[object],
     candidates: Sequence[Candidate],
-    master: bytes,
+    opening: _FrameOpening,
     tried: Sequence[Cipher],
 ) -> Revealed | None:
-    order_seed = kdf.subkey(master, kdf.ORDER_SEED)
-
     for candidate in candidates:
-        seed = _body_seed(candidate.order, order_seed)
+        seed = _body_seed(candidate.order, opening.order_seed)
 
         for cipher in tried:
-            revealed = _try_cipher(channel, candidate, seed, cipher, master)
+            revealed = _try_cipher(channel, candidate, seed, cipher, opening)
 
             if revealed is not None:
                 return revealed
@@ -447,18 +603,19 @@ def _try_cipher(
     candidate: Candidate,
     seed: bytes | None,
     cipher: Cipher,
-    master: bytes,
+    opening: _FrameOpening,
 ) -> Revealed | None:
     """The payload if ``cipher`` opens the header in this order, ``None`` if it does not."""
-    key = kdf.subkey(master, cipher_key_info(cipher.id), cipher.key_size)
-    length = _open_header(channel, candidate, seed, cipher, key)
+    key = kdf.subkey(opening.master, cipher_key_info(cipher.id), cipher.key_size)
+    prefix_size = opening.prefix_size
+    length = _open_header(channel, candidate, seed, cipher, key, prefix_size)
 
     if length is None:
         return None
 
     header_size = cipher.sealed_size(_HEADER.size)
     record_size = cipher.sealed_size(length)
-    sealed = channel.read(kdf.SALT_SIZE, header_size + record_size, seed)[header_size:]
+    sealed = channel.read(prefix_size, header_size + record_size, seed)[header_size:]
 
     if len(sealed) < record_size:  # a stream channel lost its end
         raise NoHiddenDataError("Hidden data is truncated")
@@ -468,7 +625,9 @@ def _try_cipher(
     except DecryptionError as exc:  # header authentic, record not: modified after hiding
         raise NoHiddenDataError(payload.NOT_FOUND_MESSAGE) from exc
 
-    return Revealed(payload.unpack_record(record), candidate.method, cipher.id)
+    file = payload.unpack_record(record)
+
+    return Revealed(file, candidate.method, cipher.id, opening.key_exchange)
 
 
 def _open_header(
@@ -477,11 +636,13 @@ def _open_header(
     seed: bytes | None,
     cipher: Cipher,
     key: bytes,
+    prefix_size: int,
 ) -> int | None:
-    """The record length, if ``key`` opens the sealed header in this order and the header
-    names this cipher and method with a record that fits."""
+    """The record length, if ``key`` opens the sealed header after a prefix of
+    ``prefix_size`` bytes in this order and the header names this cipher and method with a
+    record that fits."""
     header_size = cipher.sealed_size(_HEADER.size)
-    sealed_header = channel.read(kdf.SALT_SIZE, header_size, seed)
+    sealed_header = channel.read(prefix_size, header_size, seed)
 
     if len(sealed_header) < header_size:
         return None
@@ -503,7 +664,7 @@ def _open_header(
     if (version, cipher_id, method_id) != expected:
         return None
 
-    if header_size + cipher.sealed_size(length) > channel.stored_limit(kdf.SALT_SIZE):
+    if header_size + cipher.sealed_size(length) > channel.stored_limit(prefix_size):
         return None
 
     return int(length)

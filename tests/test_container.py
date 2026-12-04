@@ -1,4 +1,5 @@
 import itertools
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
@@ -12,8 +13,11 @@ from cipherstitch.errors import CapacityError, CipherStitchError, NoHiddenDataEr
 from cipherstitch.media.image import EmbeddedImage
 from cipherstitch.methods import feistel
 from cipherstitch.methods.lsb import ImageChannel
+from cipherstitch.methods.slots import Bits, SlotChannel, Units, to_bits
 from cipherstitch.methods.stream import StreamChannel
 from cipherstitch.payload import HiddenFile
+from cipherstitch.recipients.frame import KeyExchange
+from cipherstitch.recipients.keys import Kind, PrivateKey
 
 from .conftest import ImageFactory, skip_unless_installed, use_extensions
 
@@ -647,3 +651,66 @@ def test_the_extension_vectors_stay_readable(
     revealed = container.reveal([(stored, candidates)], VECTOR_PASSWORD, cipher_id=cipher_id)
 
     assert revealed == container.Revealed(VECTOR_FILE, "byte-lsb", cipher_id)
+
+
+class ByteUnits(SlotChannel[bytes]):
+    """Bytes as the units of a slot channel, a byte each: a 32-byte prefix in the first units,
+    and a keyed body in the keyed order of its seed."""
+
+    def __init__(self, stored: bytes) -> None:
+        super().__init__(len(stored), 8)
+        self._stored = stored
+
+    def _read_bits(self, units: Units) -> Bits:
+        return to_bits(np.frombuffer(self._stored, dtype=np.uint8)[units].tobytes())
+
+    def _written(self, writes: Sequence[tuple[Units, Bits]]) -> bytes:
+        values = np.frombuffer(self._stored, dtype=np.uint8).copy()
+
+        for units, bits in writes:
+            values[units] = np.packbits(bits)
+
+        return values.tobytes()
+
+
+# Recipient frames of VECTOR_FILE for the classical key of RECIPIENT_SEED (test_recipient_keys'
+# SEED), by the zero-width method, as stored in ByteUnits: the 32-byte prefix, then the
+# body in the keyed or the public order. Never regenerate them: hidden data depends on them.
+RECIPIENT_SEED = bytes(range(32))
+RECIPIENT_VECTORS = {
+    (CipherId.AES_GCM, UnitOrder.KEYED): (
+        "e12eb6e24ec1d806ee8ba0fa15a0a310e5cbdb23068b09dfff46db71faa96a7691cde737069ab04b886b"
+        "c3618b57bad356471c5c9d3aca6be7816e5089f1f021b2021d8379033118b443e84688160995af4fd59f"
+        "8fe801dfbd36"
+    ),
+    (CipherId.AES_GCM, UnitOrder.PUBLIC): (
+        "808fb82857ede61f0542db68aca78294112d488ba038ae8ab426317bc830ba3bb6db74dd58ffe97ff039"
+        "10f42658790495b6e5af4b0afd72f4f7be5417af0e87dd81a3f2d4acf4f67a71475b630c53a5bb8957c1"
+        "43159d3af2a9"
+    ),
+    (CipherId.CHACHA20, UnitOrder.KEYED): (
+        "e33f15fe26d0dcdeeb58f5a59c31e93f7273ea5a382a8b0d0473fba502bdbae4b061b46a0d6e2c65309a"
+        "927199398018fbd233e04856e3a4d89fae815fa0e81927d20a2f53b311e4dae05c46c463d07779142d07"
+        "38bce3b3040a"
+    ),
+    (CipherId.CHACHA20, UnitOrder.PUBLIC): (
+        "caa2e6528323ce671e4f7188f0b51aa3efb9f9cd93f433ac3d56b6210a0e7c0b9e5efdb0e0457e55e321"
+        "934a0b9bc3437bedab78e8f2ec4c60dce059f1b61d71db2d88afad1a256ab04c4c78ed3a0fece0ba8b78"
+        "d509695a3081"
+    ),
+}
+
+
+@pytest.mark.parametrize(("cipher_id", "order"), list(RECIPIENT_VECTORS))
+def test_the_recipient_vectors_stay_readable(cipher_id: CipherId, order: UnitOrder) -> None:
+    channel = ByteUnits(bytes.fromhex(RECIPIENT_VECTORS[cipher_id, order]))
+    key = PrivateKey(Kind.CLASSICAL, RECIPIENT_SEED)
+    found = container.reveal([(channel, (Candidate(MethodId.ZERO_WIDTH, order),))], private_key=key)
+    other = UnitOrder.PUBLIC if order is UnitOrder.KEYED else UnitOrder.KEYED
+
+    assert found == container.Revealed(
+        VECTOR_FILE, MethodId.ZERO_WIDTH, cipher_id, KeyExchange.CLASSICAL
+    )
+
+    with pytest.raises(NoHiddenDataError):
+        container.reveal([(channel, (Candidate(MethodId.ZERO_WIDTH, other),))], private_key=key)

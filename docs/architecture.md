@@ -80,8 +80,9 @@ sequenceDiagram
    use.
 3. `container.hide` packs the record. With a password, it derives the keys and seals the
    header and the record. Without one, it masks the plain frame with a fresh 16-byte
-   nonce. Then it calls `channel.write(prefix, body, seed)`, where the prefix is the salt
-   or the nonce.
+   nonce. For a recipient's public key, an X25519 exchange (`recipients/frame.py`) gives
+   the keys instead, with no Argon2id. Then it calls `channel.write(prefix, body, seed)`,
+   where the prefix is the salt, the nonce or the exchange's 32-byte representative.
 4. The channel returns an `Embedded*` object (`EmbeddedImage`, `EmbeddedAudio`, …) whose
    `save(path)` writes the result. `service._save` saves it to a hidden temporary file
    and `Path.replace`s it into place.
@@ -97,6 +98,8 @@ sequenceDiagram
 3. `container.reveal` tries the plain frame in every group first.
 4. With a password, it then costs one Argon2id run per group that has room for a salt,
    and tries every candidate order and installed cipher on the sealed header.
+5. With a private key, it then runs one X25519 exchange per group that holds a 32-byte
+   prefix, with no Argon2id, and tries the same orders and ciphers.
 
 That is Standard mode's reveal, at the default parameters. It leaves out the Experimental
 methods and the sequential order (`standard.reveals`), which only Research mode hides

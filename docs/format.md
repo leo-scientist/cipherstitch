@@ -102,6 +102,58 @@ or sequential, image LSB, DCT and audio LSB store the body's length in the clear
 [Trellis channels](#trellis-channels)), which gives away the payload's exact size, though
 not its content.
 
+### Recipient frames
+
+A file hidden for a recipient's [public key](#recipient-keys) needs no password:
+
+| Part   | Content                                                                           |
+| ------ | --------------------------------------------------------------------------------- |
+| prefix | `representative`, 32 bytes: an ephemeral X25519 key, encoded with Elligator 2     |
+| body   | `seal(header, counter 0) ‖ seal(record, counter 1)`, as in [Encrypted](#encrypted) |
+
+The header is the 7-byte header above. Nothing marks the frame's kind: a reader tries the
+frames its keys can open.
+
+**Prefix.** The writer draws an ephemeral X25519 key `E` and adds a random point `T` of
+order 1, 2, 4 or 8. Readers decode any 32 bytes to a point anywhere on the curve, so the
+stored point must be anywhere too, not only in the prime-order subgroup where `E` lies. The
+representative of the *dirty* key `E + T` is the field element `r ≤ (p − 1) / 2` that RFC
+9380's `map_to_curve_elligator2` for Curve25519 (J = 486662, K = 1, Z = 2) takes to its
+u-coordinate, through either of the map's two branches at random. It is stored as 32
+little-endian bytes whose top two bits are random. About half the points have no
+representative. The writer then draws a new `E` and `T`, which keeps the stored bytes
+uniform. A reader clears the top two bits and applies the map: `enc` is the u-coordinate it
+gives, 32 little-endian bytes.
+
+**Keys.** With `pkR` the recipient's X25519 public key:
+
+```text
+dh         = X25519(recipient's private key, enc)
+shared     = ExtractAndExpand(dh, enc ‖ pkR) of DHKEM(X25519, HKDF-SHA256), RFC 9180 §4.1
+master key = HKDF-SHA256(shared, no salt, info "cipherstitch recipient x25519", 32 bytes)
+order seed = HKDF-SHA256(dh ‖ enc ‖ pkR, no salt, info "cipherstitch recipient order", 32 bytes)
+```
+
+The KEM is RFC 9180's, with `suite_id = "KEM" ‖ 0x0020`, the labels `eae_prk` and
+`shared_secret`, and the dirty key as `enc`. X25519 with a clamped private key gives the
+same `dh` for `E + T` as for `E`, so the writer uses the dirty key on both sides and the KEM
+binds the bytes that were stored. A prefix that decodes to a point of small order gives an
+all-zero `dh`, which X25519 refuses: no payload.
+
+The ciphers' keys are the [subkeys](#subkeys) of this master key, exactly as in a password
+frame. The order seed takes the place of the `order` subkey: it keys the body's
+[keyed order](#keyed-order). Only the writer and the private key's holder can compute it,
+so someone who has the public key can find neither the body nor a trellis stream's length.
+Research's public and sequential orders work as for a password frame.
+
+**Room.** A recipient frame takes 16 bytes more than a password frame on every channel: its
+body may take at most `min(capacity(32), capacity(16) − 16)` bytes. In slot and stream
+channels that is `capacity(32)`. In a [trellis channel](#trellis-channels) the 32-byte
+prefix goes into the lead, so `capacity(32)` equals `capacity(16)`, but the lead's code of
+256 bits makes about twice the changes of the 128-bit one. Those 16 bytes count against the
+capacity and the advised size as body bytes do. The rule is the writer's: readers check the
+stored length against `stored_limit(32)`.
+
 ### Ids
 
 Ids are never renumbered or reused. Method id 2 is reserved. The method id and the cipher id
@@ -442,10 +494,10 @@ stream keeps its `split` field, which the writer sets to 0 and readers ignore.
 
 **Prefix and body.**
 
-- With a seed (encrypted, keyed): the lead holds the prefix (the salt), and the stream in
-  the seed's order holds the body.
-- In Research's sequential order: the lead holds the salt, and the stream in sequence holds
-  the body.
+- With a seed (encrypted, keyed): the lead holds the prefix (the salt, or a recipient
+  frame's representative), and the stream in the seed's order holds the body.
+- In Research's sequential order: the lead holds the prefix, and the stream in sequence
+  holds the body.
 - Without one: the lead holds the first 16 bytes of `prefix ‖ body`, or the first 32 with
   the 32-byte lead, and the unkeyed stream holds the rest, if there is any. For an
   unencrypted payload that is the nonce in the lead and the masked frame in the stream.
@@ -454,10 +506,11 @@ stream keeps its `split` field, which the writer sets to 0 and readers ignore.
 the prefix's size. A stream is read from its head. A length above
 `64 + ⌊(N − R − H) / 8⌋` means the carrier holds no stream in this order. Only a stream
 longer than 64 bytes needs its tail. In an encrypted carrier the lead holds only the
-random salt and the stream's data only sealed bytes. In the keyed order nothing is
-readable without the password. In Research's public or sequential order the stream's
-positions are public, so anyone who knows the format can read its `length` and `split`:
-the exact size of the sealed body, and so of the payload, though not its content.
+random salt or representative and the stream's data only sealed bytes. In the keyed order
+nothing is readable without the password or the private key. In Research's public or
+sequential order the stream's positions are public, so anyone who knows the format can
+read its `length` and `split`: the exact size of the sealed body, and so of the payload,
+though not its content.
 
 **Capacity.** With `D` the counted values among units `R … N − 1`, `T = N − R − H`, and
 `L` the bytes of the lead that holds a `p`-byte prefix (16, or 32 when `p` is 17 to 32), the
@@ -690,10 +743,22 @@ bit by bit from the start of the recording.
       stored (`stored_limit`).
    4. The record is then unsealed with counter 1. If that fails, the carrier was modified
       after hiding, and revealing stops with "no hidden data".
-4. Otherwise there is no hidden data.
+4. **[Recipient frames](#recipient-frames)** (only with a private key, after the
+   password's payloads if a password is given too). For each group that holds a 32-byte
+   prefix:
+   1. The first 32 bytes are the representative, read from the 32-byte lead in a trellis
+      channel. One X25519 run with the private key gives the master key and the order
+      seed. A prefix of a point of small order skips the group.
+   2. For each candidate order and cipher as in step 3, the sealed header after the 32-byte
+      prefix is read, unsealed with counter 0 and accepted as in step 3, with
+      `stored_limit` after 32 bytes.
+   3. The record follows as in step 3.
+5. Otherwise there is no hidden data.
 
 Plain frames are tried before any key derivation, so a password typed for an unencrypted
-payload still works. "No hidden data" and "wrong password" are the same error.
+payload still works. A private key costs no key derivation on the carrier: its file was
+unlocked before. "No hidden data", "wrong password" and "wrong private key" are the same
+error.
 
 This is Standard mode's reveal, at the default parameters. It leaves out the Experimental
 methods (extensions included), the extensions' ciphers and the sequential order, which only
@@ -720,6 +785,11 @@ Fixed for version 1:
   the reserved `cipherstitch private key xwing`, the prefixes `ciphst` and `ciphstpq`, the
   version and kind bytes, the 4-byte hash, the 10-byte fingerprint and the private key
   file's layout
+- recipient frames: the 32-byte prefix (Elligator 2 for Curve25519 with Z = 2, the
+  representative up to (p − 1) / 2, the two padding bits) and the 7-byte header after it,
+  DHKEM(X25519, HKDF-SHA256) of RFC 9180 with the dirty key as `enc` in
+  `recipients/kems.py`, and the labels `cipherstitch recipient x25519` (`MASTER_LABEL` in
+  `recipients/frame.py`) and `cipherstitch recipient order`
 - the zero-width units, the symbol sets and their values, and the strict and relaxed
   insertion rules
 - the whitespace symbols (a space for 0, and a no-break space or Research's tab for 1) and
@@ -743,10 +813,12 @@ Test vectors pin these values. Never regenerate the vectors:
 - `tests/test_recipient_keys.py::test_the_x25519_derivation_is_frozen`,
   `test_the_public_key_text_is_frozen`, `test_the_fingerprint_is_frozen` and
   `test_the_private_key_file_is_frozen`
+- `tests/test_kems.py::test_dhkem_matches_rfc_9180` and `test_the_order_seed_is_frozen`,
+  and `tests/test_curve25519.py::test_the_map_matches_rfc_9380`
 - `tests/test_container.py::test_format_v1_wire_ids_are_frozen`,
   `test_format_v1_vectors_stay_readable`, `test_kdf_vectors_stay_readable`,
-  `test_the_unmasked_vector_stays_readable`, `test_the_extension_vectors_stay_readable` and
-  `test_the_keyfile_vector_stays_readable`
+  `test_the_unmasked_vector_stays_readable`, `test_the_extension_vectors_stay_readable`,
+  `test_the_keyfile_vector_stays_readable` and `test_the_recipient_vectors_stay_readable`
 - `tests/test_slots.py::test_format_vectors_stay_readable`,
   `test_the_sequential_vector_stays_readable` and `test_the_binary_vector_stays_readable`,
   and `tests/test_feistel.py` (`GOLDEN_ORDER`)
