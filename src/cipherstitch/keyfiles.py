@@ -5,8 +5,8 @@ import hashlib
 import os
 from pathlib import Path
 
-from cipherstitch.availability import regular_file_problem
 from cipherstitch.errors import CipherStitchError
+from cipherstitch.files import regular_file_problem, write_new
 from cipherstitch.sizes import format_size
 
 LABEL = b"cipherstitch keyfile"
@@ -40,13 +40,4 @@ def read_key(path: Path) -> bytes:
 def create(path: Path) -> None:
     """A new keyfile of :data:`NEW_SIZE` random bytes that only its owner can read. Never
     replaces a file, or follows a link, already at ``path``."""
-    # O_BINARY: on Windows a descriptor opens in text mode, which would write 0A as 0D 0A.
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
-
-    try:
-        descriptor = os.open(path, flags, 0o600)
-    except FileExistsError as exc:
-        raise CipherStitchError(f"{path.name} already exists") from exc
-
-    with os.fdopen(descriptor, "wb") as file:
-        file.write(os.urandom(NEW_SIZE))
+    write_new(path, os.urandom(NEW_SIZE), 0o600)

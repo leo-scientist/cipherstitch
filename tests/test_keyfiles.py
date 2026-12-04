@@ -1,5 +1,6 @@
 """Keyfiles: reading and making them, and hiding and revealing with one."""
 
+import errno
 import hashlib
 import os
 import signal
@@ -8,6 +9,7 @@ import sys
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
@@ -144,6 +146,20 @@ def test_a_new_keyfile_never_replaces_a_file_or_follows_a_link(
         keyfiles.create(link)
 
     assert not (tmp_path / "nowhere.bin").exists()
+
+
+def test_a_failed_write_leaves_no_keyfile(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    def full(descriptor: int, _mode: str) -> NoReturn:
+        os.close(descriptor)
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(os, "fdopen", full)
+    path = tmp_path / "key.bin"
+
+    with pytest.raises(OSError, match="No space left"):
+        keyfiles.create(path)
+
+    assert not path.exists()
 
 
 def test_standard_mode_reveals_only_with_the_keyfile(

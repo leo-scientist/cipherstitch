@@ -19,6 +19,9 @@ P = 2**255 - 19
 A = 486662
 Z = 2  # RFC 9380's non-square for curve25519_XMD:SHA-512_ELL2
 KEY_SIZE = 32
+# The prime-order subgroup's order: the curve has 8 times as many points.
+SUBGROUP_ORDER = 2**252 + 27742317777372353535851937790883648493
+_A24 = (A - 2) // 4  # RFC 7748's a24
 _SQRT_MINUS_ONE = pow(2, (P - 1) // 4, P)
 _HALF = (P - 1) // 2  # representatives are the field elements up to it
 _REPRESENTATIVE_BITS = 254
@@ -65,6 +68,20 @@ def encode(public_key: bytes) -> Encoded | None:
     stored = representative | (_random_bits(_PADDING_BITS) << _REPRESENTATIVE_BITS)
 
     return Encoded(stored.to_bytes(KEY_SIZE, "little"), dirty[0].to_bytes(KEY_SIZE, "little"))
+
+
+def is_public_key(key: bytes) -> bool:
+    """Whether ``key`` can be a recipient's X25519 public key: 32 bytes in canonical form
+    (below p, so its top bit is clear: X25519 would take another encoding of the same point,
+    which has another fingerprint), on the curve rather than its twist, and in the prime-order
+    subgroup. A key plus a point of small order gives the same X25519 secrets but other bytes,
+    which recipient frames bind, so nobody could reveal a file hidden for it."""
+    if len(key) != KEY_SIZE:
+        return False
+
+    u = int.from_bytes(key, "little")
+
+    return u < P and u not in _SMALL_ORDER and _is_square(_curve(u)) and _is_in_subgroup(u)
 
 
 def decode(representative: bytes) -> bytes:
@@ -172,6 +189,31 @@ def _square_root(x: int) -> int | None:
     root = root * _SQRT_MINUS_ONE % P
 
     return root if root * root % P == x else None
+
+
+def _is_in_subgroup(u: int) -> bool:
+    """Whether the points with this u-coordinate have the subgroup's order: an x-only
+    Montgomery ladder (RFC 7748) by that order lands on the point at infinity (Z = 0)."""
+    x2, z2, x3, z3 = 1, 0, u, 1
+
+    for bit in reversed(range(SUBGROUP_ORDER.bit_length())):
+        is_set = (SUBGROUP_ORDER >> bit) & 1
+
+        if is_set:
+            x2, z2, x3, z3 = x3, z3, x2, z2
+
+        a, b = (x2 + z2) % P, (x2 - z2) % P
+        c, d = (x3 + z3) % P, (x3 - z3) % P
+        da, cb = d * a % P, c * b % P
+        x3, z3 = (da + cb) ** 2 % P, u * (da - cb) ** 2 % P
+        aa, bb = a * a % P, b * b % P
+        e = (aa - bb) % P
+        x2, z2 = aa * bb % P, e * (aa + _A24 * e) % P
+
+        if is_set:
+            x2, z2, x3, z3 = x3, z3, x2, z2
+
+    return z2 == 0
 
 
 def _random_bits(count: int) -> int:

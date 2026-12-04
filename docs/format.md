@@ -198,6 +198,66 @@ An extension's cipher takes its key from the info `cipherstitch extension cipher
 for example `cipherstitch extension cipher 128`, at the key size it declares. Its files then
 depend on its wire id alone, and renaming the cipher breaks nothing.
 
+## Recipient keys
+
+A recipient's key pairs are derived from a private key, which is a 32-byte random seed. A
+key's kind is one byte: 1 for a classical key, 2 for a post-quantum key. This version reads
+and writes classical keys only.
+
+```text
+X25519 private key = HKDF-SHA256(seed, no salt, info "cipherstitch private key x25519", 32 bytes)
+```
+
+X25519 clamps it as usual. A post-quantum key's classical part comes from the same
+derivation, so it is the classical key of the same seed. The info
+`cipherstitch private key xwing` is reserved for a post-quantum key's X-Wing seed.
+
+### Public keys
+
+A public key is one line of Bech32m text (BIP-350, without BIP-173's 90-character limit):
+
+```text
+payload     = version (1) ‖ kind ‖ key ‖ hash
+hash        = the first 4 bytes of SHA-256("cipherstitch public key" ‖ version ‖ kind ‖ key)
+text        = Bech32m(prefix, payload)
+fingerprint = the first 10 bytes of SHA-256("cipherstitch fingerprint" ‖ kind ‖ key)
+```
+
+| Kind           | Prefix     | Key                                                   |
+| -------------- | ---------- | ----------------------------------------------------- |
+| 1 classical    | `ciphst`   | the 32-byte X25519 public key (text of 74 characters) |
+| 2 post-quantum | `ciphstpq` | reserved                                              |
+
+Readers drop whitespace anywhere in the text, ignore case, and refuse a text over 8192
+characters before decoding it. Then they check the Bech32m checksum, the prefix, the hash,
+the version, that the kind matches the prefix, and the key. The hash catches what Bech32m
+misses in a long text: two equal changes 1023 characters apart. It comes before the version,
+so damage never reads as a newer version. A classical key must be in canonical form (below
+2²⁵⁵ − 19), on the curve rather than its twist, and in the prime-order subgroup. A key plus a
+point of small order would give the same X25519 secrets but other bytes, which the frame
+binds, so nobody could reveal a file hidden for it. A `.cspub` file holds the text and a line
+break, in UTF-8.
+
+The fingerprint is shown as 5 groups of 4 uppercase hex digits, such as
+`958B 7F98 4163 A516 0A8E`. A post-quantum key's fingerprint covers its whole key.
+
+### Private key files
+
+A private key file (`.cskey`) is 66 bytes that look random:
+
+```text
+master key = Argon2id(passphrase, salt), NFC-normalized, at the profile of Keys
+file key   = HKDF-SHA256(master key, no salt, info "cipherstitch private key file", 32 bytes)
+file       = salt(16) ‖ AES-256-GCM(file key, nonce = 12 zero bytes,
+                                    associated data = "cipherstitch private key file",
+                                    version (1) ‖ kind ‖ seed(32))
+```
+
+Argon2id always runs at the profile of [Keys](#keys), since the file records none. The nonce
+can be fixed because every file draws a fresh salt, so each file key seals one block. A wrong
+passphrase and a file that isn't a private key give the same error. Files are written with
+mode 0600, and never over an existing file.
+
 ## Ciphers
 
 `seal(key, counter, data)` is called twice per embedding: counter 0 for the header and
@@ -638,6 +698,11 @@ Fixed for version 1:
   passwords in `kdf.py`
 - keyfiles: the label `cipherstitch keyfile`, SHA-256 over the whole file, the sizes
   (32 bytes to 16 MiB) and the HMAC-SHA256 of the derived key in `kdf.py`
+- recipient keys in `recipients/keys.py`: the labels `cipherstitch private key x25519`,
+  `cipherstitch public key`, `cipherstitch fingerprint` and `cipherstitch private key file`,
+  the reserved `cipherstitch private key xwing`, the prefixes `ciphst` and `ciphstpq`, the
+  version and kind bytes, the 4-byte hash, the 10-byte fingerprint and the private key
+  file's layout
 - the zero-width units, the symbol sets and their values, and the strict and relaxed
   insertion rules
 - the whitespace symbols (a space for 0, and a no-break space or Research's tab for 1) and
@@ -657,6 +722,9 @@ Test vectors pin these values. Never regenerate the vectors:
 - `tests/test_kdf.py::test_production_profile_is_frozen`,
   `test_the_alternatives_are_frozen` and `test_the_keyfile_mix_is_frozen`
 - `tests/test_keyfiles.py::test_the_keyfile_key_is_frozen`
+- `tests/test_recipient_keys.py::test_the_x25519_derivation_is_frozen`,
+  `test_the_public_key_text_is_frozen`, `test_the_fingerprint_is_frozen` and
+  `test_the_private_key_file_is_frozen`
 - `tests/test_container.py::test_format_v1_wire_ids_are_frozen`,
   `test_format_v1_vectors_stay_readable`, `test_kdf_vectors_stay_readable`,
   `test_the_unmasked_vector_stays_readable`, `test_the_extension_vectors_stay_readable` and

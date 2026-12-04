@@ -3,15 +3,18 @@ method hides in a carrier by default. The service's checks and lists build on th
 Research mode lists the extensions' entries, so only it loads them
 (docs/architecture.md#extensions)."""
 
-import stat
 from pathlib import Path, PurePath
 
-from cipherstitch import catalog, extension_loader, methods, standard
+from cipherstitch import catalog, extension_loader, files, methods, standard
 from cipherstitch.catalog import CarrierKind, CipherKey, MethodKey
 from cipherstitch.errors import NotAvailableError, UnsupportedFormatError
 from cipherstitch.methods import Embedding
 from cipherstitch.params.settings import STANDARD as STANDARD_SETTINGS
 from cipherstitch.params.settings import Settings
+
+# Moved to the leaf module files.py, so that the engine can use it. The service still calls it
+# from here.
+regular_file_problem = files.regular_file_problem
 
 
 def method_entries(kind: CarrierKind, *, is_research: bool = False) -> tuple[catalog.Method, ...]:
@@ -220,23 +223,6 @@ def usable_embeddings(
 
 def unsupported_carrier(path: PurePath) -> UnsupportedFormatError:
     return UnsupportedFormatError(f"{file_kind(path)} is not a supported carrier")
-
-
-def regular_file_problem(path: PurePath) -> str | None:
-    """Why no reader may open ``path``: it exists but is a folder, a named pipe, a socket or
-    a device. Opening a pipe blocks until something writes to it, so every check and entry
-    point asks before any reader does. A missing file is left to its reader, which names it."""
-    try:
-        mode = Path(path).stat().st_mode
-    except OSError:
-        return None
-
-    if stat.S_ISREG(mode):
-        return None
-
-    problem = "a folder, not a file" if stat.S_ISDIR(mode) else "not a regular file"
-
-    return f"{path.name or path} is {problem}"
 
 
 def file_kind(path: PurePath) -> str:

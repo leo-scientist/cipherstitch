@@ -8,10 +8,8 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 
 from cipherstitch.recipients import curve25519
-from cipherstitch.recipients.curve25519 import A, P
+from cipherstitch.recipients.curve25519 import A, P, Point
 
-# The prime-order subgroup's order: the curve has 8 times as many points.
-SUBGROUP_ORDER = 2**252 + 27742317777372353535851937790883648493
 # RFC 9380, Appendix J.4.2 (curve25519_XMD:SHA-512_ELL2_NU_): u[0] and Q = map_to_curve(u[0]).
 RFC_9380_MAP = [
     (
@@ -66,27 +64,17 @@ def encoded_keys(count: int) -> list[curve25519.Encoded]:
     return [encoded for encoded in found if encoded is not None][:count]
 
 
-def is_in_subgroup(u: int) -> bool:
-    """Whether the points with this u-coordinate have the subgroup's order: an x-only
-    Montgomery ladder (RFC 7748) by that order lands on the point at infinity (Z = 0)."""
-    x2, z2, x3, z3 = 1, 0, u, 1
+def times(scalar: int, point: Point) -> Point:
+    """``scalar`` · ``point`` by affine double-and-add: slow, and independent of the ladder."""
+    result: Point = None
 
-    for bit in reversed(range(SUBGROUP_ORDER.bit_length())):
-        if (SUBGROUP_ORDER >> bit) & 1:
-            x2, z2, x3, z3 = x3, z3, x2, z2
+    for bit in reversed(range(scalar.bit_length())):
+        result = curve25519._add(result, result)
 
-        a, b = (x2 + z2) % P, (x2 - z2) % P
-        c, d = (x3 + z3) % P, (x3 - z3) % P
-        da, cb = d * a % P, c * b % P
-        x3, z3 = (da + cb) ** 2 % P, u * (da - cb) ** 2 % P
-        aa, bb = a * a % P, b * b % P
-        e = (aa - bb) % P
-        x2, z2 = aa * bb % P, e * (aa + (A - 2) // 4 * e) % P
+        if (scalar >> bit) & 1:
+            result = curve25519._add(result, point)
 
-        if (SUBGROUP_ORDER >> bit) & 1:
-            x2, z2, x3, z3 = x3, z3, x2, z2
-
-    return z2 == 0
+    return result
 
 
 @pytest.mark.parametrize(("u", "x", "y"), RFC_9380_MAP)
@@ -111,15 +99,29 @@ def test_the_torsion_points_are_the_eight_of_small_order() -> None:
     assert curve25519._add(points[7], generator) is None
 
 
+def test_the_ladder_agrees_with_affine_arithmetic() -> None:
+    u = int.from_bytes(public_key(0), "little")
+    v = curve25519._square_root(curve25519._curve(u))
+    assert v is not None
+
+    for torsion in curve25519._TORSION:
+        point = curve25519._add((u, v), torsion)
+        assert point is not None
+        is_clean = times(curve25519.SUBGROUP_ORDER, point) is None
+
+        assert is_clean == (torsion is None)
+        assert curve25519._is_in_subgroup(point[0]) == is_clean
+
+
 def test_the_subgroup_check_tells_clean_keys_from_dirty_ones() -> None:
     u = int.from_bytes(public_key(0), "little")
     v = curve25519._square_root(curve25519._curve(u))
     assert v is not None
     dirty = curve25519._add((u, v), curve25519._TORSION[1])
 
-    assert is_in_subgroup(u)
+    assert curve25519._is_in_subgroup(u)
     assert dirty is not None
-    assert not is_in_subgroup(dirty[0])
+    assert not curve25519._is_in_subgroup(dirty[0])
 
 
 @pytest.mark.usefixtures("fixed_randomness")
@@ -183,10 +185,11 @@ def test_representatives_decode_to_the_whole_curve_as_random_bytes_do() -> None:
     8, and so must the stored keys."""
     count = SUBGROUP_SAMPLES
     stored = [curve25519.decode(e.representative) for e in encoded_keys(count)]
-    in_subgroup = sum(is_in_subgroup(int.from_bytes(u, "little")) for u in stored)
+    in_subgroup = sum(curve25519._is_in_subgroup(int.from_bytes(u, "little")) for u in stored)
     random_bytes = [hashlib.sha256(b"random %d" % i).digest() for i in range(count)]
     random_in_subgroup = sum(
-        is_in_subgroup(int.from_bytes(curve25519.decode(r), "little")) for r in random_bytes
+        curve25519._is_in_subgroup(int.from_bytes(curve25519.decode(r), "little"))
+        for r in random_bytes
     )
 
     assert 0.07 * count < in_subgroup < 0.18 * count
@@ -248,3 +251,10 @@ def test_a_point_of_the_twist_is_refused() -> None:
 
     with pytest.raises(ValueError, match="Not a Curve25519 public key"):
         curve25519.encode(u.to_bytes(32, "little"))
+
+
+def test_generated_keys_are_public_keys() -> None:
+    for index in range(20):
+        assert curve25519.is_public_key(public_key(index))
+
+    assert not curve25519.is_public_key(public_key(0)[:31])

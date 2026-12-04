@@ -49,6 +49,19 @@ class InvalidProfileError(CipherStitchError):
     """A file is not a profile this version can read, or its values cannot be used."""
 
 
+class InvalidPublicKeyError(CipherStitchError):
+    """Text or a file that isn't a CipherStitch public key."""
+
+
+class DamagedPublicKeyError(InvalidPublicKeyError):
+    """A public key whose checksum doesn't match: a typo or a damaged copy."""
+
+
+class UnlockError(CipherStitchError):
+    """A private key file didn't unlock: the passphrase is wrong, or the file isn't a private
+    key (deliberately indistinguishable)."""
+
+
 class DecryptionError(CipherStitchError):
     """A sealed block failed authentication: wrong key, wrong cipher or tampered data."""
 
