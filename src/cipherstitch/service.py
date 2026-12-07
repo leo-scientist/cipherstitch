@@ -1,9 +1,8 @@
 """What the CLI and the desktop app run: validation, estimates, hide, reveal and detection."""
 
-import functools
 import secrets
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from pathlib import Path, PurePath
 
 from cipherstitch import (
@@ -12,12 +11,13 @@ from cipherstitch import (
     ciphers,
     container,
     extension_loader,
-    kdf,
+    key_exchanges,
     methods,
     offers,
     payload,
     risks,
     service_keys,
+    service_space,
     service_steps,
     service_types,
     standard,
@@ -34,7 +34,6 @@ from cipherstitch.errors import (
 )
 from cipherstitch.media import description, precover
 from cipherstitch.methods import Embedded, Embedding, Opener, Tuning
-from cipherstitch.methods.trellis import TrellisChannel
 from cipherstitch.params import engine
 from cipherstitch.params.settings import STANDARD as STANDARD_SETTINGS
 from cipherstitch.params.settings import Settings
@@ -62,6 +61,7 @@ unavailable_methods = offers.unavailable_methods
 check_keyfile = service_keys.check_keyfile
 check_private_key = service_keys.check_private_key
 check_recipient = service_keys.check_recipient
+key_exchange_note = service_keys.key_exchange_note
 new_keyfile = service_keys.new_keyfile
 new_passphrase = service_keys.new_passphrase
 new_private_key = service_keys.new_private_key
@@ -70,6 +70,9 @@ read_recipient = service_keys.read_recipient
 save_public_key = service_keys.save_public_key
 short_fingerprint = service_keys.short_fingerprint
 unlock_private_key = service_keys.unlock_private_key
+
+# What each mode allows of post-quantum keys, whatever the key (key_exchanges.py).
+post_quantum_reason = key_exchanges.post_quantum_reason
 
 # The names of the steps it reports (service_steps.py).
 compresses_carrier = service_steps.compresses_carrier
@@ -96,7 +99,6 @@ ProgressCallback = Callable[[int, int, str], None]
 """Called as ``(step index, step count, step label)`` before each step, and once more with the
 last step just before the result is saved; may raise to abort (nothing is saved then)."""
 
-_SPACE_CACHE_SIZE = 8
 _RECIPIENT_PREFIX = recipient_frame.PREFIX_SIZE
 
 
@@ -144,14 +146,14 @@ def describe_carrier(
 
     if embedding is not None:
         try:
-            space = _space(embedding, path, engine.tuning(settings, embedding.method))
+            space = service_space.space(embedding, path, engine.tuning(settings, embedding.method))
 
             return CarrierDetails(described, space.capacity(0))
         except UnsupportedFormatError:
             pass  # this method cannot read the file; hiding with it reports why
 
     _carrier, default = availability.default_embedding(path, with_extensions=is_research)
-    space = _space(default, path, engine.tuning(settings, default.method))
+    space = service_space.space(default, path, engine.tuning(settings, default.method))
 
     return CarrierDetails(described, space.capacity(0))
 
@@ -179,7 +181,9 @@ def estimate(
 
         return Estimate(required=sealed, available=None)
 
-    space = _space(embedding, carrier_path, engine.tuning(options.mode_settings, options.method))
+    space = service_space.space(
+        embedding, carrier_path, engine.tuning(options.mode_settings, options.method)
+    )
     total = space.capacity(0)
     is_precover = precover.is_precover(carrier_path)
     advised = risks.advised_size(options.method, space.elements, total, is_precover=is_precover)
@@ -231,51 +235,6 @@ def _extension_risk(method: MethodKey) -> str:
 def is_conspicuous(estimate: Estimate) -> bool:
     """Whether the payload is larger than advised for the carrier, so easier to detect."""
     return risks.is_conspicuous(estimate.required, estimate.advised)
-
-
-@dataclass(frozen=True, slots=True)
-class _Space:
-    """A carrier's capacity with no prefix, after the 16-byte prefix of plain and password
-    frames (a nonce or a salt), and after a recipient frame's 32-byte prefix, 0 when the
-    channel holds none, and its counted values if the method is statistical."""
-
-    plain: int
-    salted: int
-    recipient: int
-    elements: int | None
-
-    def capacity(self, prefix_size: int) -> int:
-        sizes = {0: self.plain, kdf.SALT_SIZE: self.salted, _RECIPIENT_PREFIX: self.recipient}
-
-        return sizes[prefix_size]
-
-
-def _space(embedding: Embedding, path: Path, tuning: Tuning = methods.STANDARD) -> _Space:
-    stat = path.stat()
-    version = (stat.st_mtime_ns, stat.st_size, stat.st_ino, stat.st_ctime_ns)
-
-    return _carrier_space(embedding.open, path, version, tuning)
-
-
-@functools.lru_cache(maxsize=_SPACE_CACHE_SIZE)
-def _carrier_space(
-    opener: Opener, path: Path, _version: tuple[int, int, int, int], tuning: Tuning
-) -> _Space:
-    """Cached: the Hide page estimates on every keystroke, and opening a carrier may decode
-    all of it. The file's version in the key makes an edited carrier read again: its mtime,
-    size, inode and ctime, since a copy that keeps the mtime (``cp -p``) still moves the
-    ctime."""
-    channel = opener(path, tuning)
-    plain, salted = channel.capacity(0), channel.capacity(kdf.SALT_SIZE)
-    holds_recipient = container.holds_prefix(channel, _RECIPIENT_PREFIX)
-    recipient = channel.capacity(_RECIPIENT_PREFIX) if holds_recipient else 0
-
-    return _Space(plain, salted, recipient, _element_count(channel))
-
-
-def _element_count(channel: Capacity) -> int | None:
-    """The values a statistical channel's capacity counts (risks.advised_size)."""
-    return channel.element_count if isinstance(channel, TrellisChannel) else None
 
 
 def hide(
@@ -335,6 +294,7 @@ def hide(
         is_masked=engine.is_masked(settings),
         keyfile_key=keyfile_key,
         recipient=options.recipient,
+        key_exchange=key_exchange or KeyExchange.CLASSICAL,
     )
 
     last_step = len(labels) - 1
@@ -466,8 +426,16 @@ def mode_capacity(
     ``with_extensions`` (Research mode) lets an extension's method be the default for a file
     no built-in method takes, which loads the extensions. With a public key's
     ``key_exchange``, the size is less what its recipient frame takes beyond a password
-    frame, so that the framing comes out of it as a password's does."""
+    frame, so that the framing comes out of it as a password's does. Hybrid post-quantum is
+    Research mode's alone, and needs ML-KEM."""
     _check_carrier_file(carrier_path)
+
+    if key_exchange is KeyExchange.POST_QUANTUM:
+        refusal = key_exchanges.post_quantum_reason(is_research=research)
+
+        if refusal is not None:
+            raise NotAvailableError(refusal)
+
     found, embedding = availability.default_embedding(
         carrier_path,
         is_research=research,
@@ -485,7 +453,9 @@ def mode_capacity(
     if reason is not None:
         raise NotAvailableError(_missing_extra(found, carrier_path, research) or reason)
 
-    space = _space(embedding, carrier_path, engine.tuning(STANDARD_SETTINGS, embedding.method))
+    space = service_space.space(
+        embedding, carrier_path, engine.tuning(STANDARD_SETTINGS, embedding.method)
+    )
     total = space.capacity(0)
     is_precover = precover.is_precover(carrier_path)
     advised = risks.advised_size(embedding.method, space.elements, total, is_precover=is_precover)
@@ -520,6 +490,7 @@ def hide_file(
     research: bool = False,
     keyfile: str | Path | None = None,
     recipient: str | Path | None = None,
+    post_quantum: bool | None = None,
 ) -> None:
     """Hide a file in a carrier, encrypted and scattered where possible. The method is the
     carrier type's first one that fits. Standard mode needs a very strong ``password``. With
@@ -528,12 +499,22 @@ def hide_file(
     :func:`hide_options`). A ``keyfile`` joins the password. A ``recipient`` hides the file
     for that public key instead of a password: its text, a ``str`` starting ``ciphst1`` or
     ``ciphstpq1`` (whitespace and case aside), or else the path of its .cspub file, as a
-    ``str`` or a ``Path``."""
+    ``str`` or a ``Path``. Its key exchange is classical in Standard mode, and in Research
+    mode hybrid post-quantum for a PQ-ready key unless ``post_quantum`` is ``False``.
+    ``True`` asks for post-quantum, which a classical key and Standard mode refuse.
+    ``post_quantum`` goes only with a ``recipient``, and is refused without one."""
     carrier, secret, output = Path(carrier_path), Path(secret_path), Path(output_path)
     public_key = None if recipient is None else read_recipient(recipient)
     is_encrypted = password is not None or public_key is not None or not research
     cipher = catalog.DEFAULT_CIPHER if is_encrypted else CipherId.NONE
-    options = hide_options(carrier, output, cipher, is_research=research, recipient=public_key)
+    options = hide_options(
+        carrier,
+        output,
+        cipher,
+        is_research=research,
+        recipient=public_key,
+        post_quantum=post_quantum,
+    )
     keyfile_path = None if keyfile is None else Path(keyfile)
     options = replace(options, password=password, keyfile=keyfile_path)
     hide(carrier, read_payload(secret), output, options)
@@ -549,11 +530,14 @@ def hide_options(
     is_research: bool = False,
     settings: Settings = STANDARD_SETTINGS,
     recipient: PublicKey | None = None,
+    post_quantum: bool | None = None,
 ) -> HideOptions:
     """Options (without the password) for hiding in ``carrier_path``, for ``recipient`` if
-    given, checked before any work: by default the method is the carrier type's first one the
-    mode (and Research's ``settings``) allows that writes ``output_path``'s format."""
+    given by the key exchange ``post_quantum`` chooses (:class:`HideOptions`), checked before
+    any work: by default the method is the carrier type's first one the mode (and Research's
+    ``settings``) allows that writes ``output_path``'s format."""
     found = availability.carrier_for_path(carrier_path, is_research=is_research)
+    exchange = key_exchanges.resolved(recipient, is_research=is_research, post_quantum=post_quantum)
 
     if carrier is not None and (found is None or found.kind != carrier):
         label = catalog.carrier(carrier).label
@@ -567,7 +551,7 @@ def hide_options(
             is_research=is_research,
             settings=settings,
             with_extensions=is_research,
-            key_exchange=None if recipient is None else KeyExchange.CLASSICAL,
+            key_exchange=exchange,
         )
         method = embedding.method
 
@@ -575,7 +559,13 @@ def hide_options(
         raise availability.unsupported_carrier(carrier_path)
 
     options = HideOptions(
-        found.kind, method, cipher, is_research=is_research, settings=settings, recipient=recipient
+        found.kind,
+        method,
+        cipher,
+        is_research=is_research,
+        settings=settings,
+        recipient=recipient,
+        post_quantum=post_quantum,
     )
     _checked_embedding(options, carrier_path, output_path)
 
@@ -670,7 +660,7 @@ def _check_advised_limit(
     """Standard mode's limit is the advised size. A method without advice has none."""
     allowed = risks.advised_size(
         options.method,
-        _element_count(channel),
+        service_space.element_count(channel),
         channel.capacity(0),
         is_precover=precover.is_precover(carrier_path),
     )

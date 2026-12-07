@@ -397,6 +397,25 @@ def test_a_key_hide_counts_no_password_parameters(window: MainWindow) -> None:
     assert (parameters().label, parameters().is_warning) == ("1 changed", True)
 
 
+def test_interim_the_app_hides_classically_for_a_pq_ready_key(window: MainWindow) -> None:
+    """Until phase 8c's Key exchange row offers hybrid post-quantum, the app asks for the
+    classical key exchange its token shows, also in Research mode, and makes no choice while
+    no key is in. 8c replaces this test with the row's own."""
+    hide = window.hide_page
+    window.research_switch.click()
+    _for_key(window)
+
+    assert hide.options().post_quantum is None
+
+    pq_ready = keys.PrivateKey(keys.Kind.POST_QUANTUM, bytes(range(32))).public_key()
+    hide.recipient.edit.setText(pq_ready.text)
+    options = hide.options()
+
+    assert options.recipient == pq_ready
+    assert options.post_quantum is False
+    assert options.key_exchange is service.KeyExchange.CLASSICAL
+
+
 def test_no_encryption_hides_the_cards(window: MainWindow) -> None:
     """Without a cipher nothing is locked: the warning line, whichever card was chosen."""
     hide = window.hide_page

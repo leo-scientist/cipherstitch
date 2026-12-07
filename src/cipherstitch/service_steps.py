@@ -3,13 +3,14 @@ service.py on 2026-12-04, when it passed 800 lines; the service re-exports these
 
 from pathlib import Path, PurePath
 
-from cipherstitch import catalog, container, methods, service_keys
+from cipherstitch import catalog, container, key_exchanges, methods, service_keys
 from cipherstitch.catalog import MethodId, MethodKey
 from cipherstitch.container import Step
 from cipherstitch.media import image, jpeg, precover
 from cipherstitch.params import engine
 from cipherstitch.params.settings import STANDARD as STANDARD_SETTINGS
 from cipherstitch.params.settings import Settings
+from cipherstitch.recipients.frame import KeyExchange
 from cipherstitch.recipients.keys import PrivateKey
 from cipherstitch.service_types import HideOptions, PrivateKeyFile, ResearchReveal
 
@@ -84,13 +85,19 @@ def reveal_step_labels(
 
 def _encrypting(options: HideOptions) -> str:
     """``Encrypting · AES-256-GCM``, or for a recipient whose fingerprint starts with those
-    groups, ``Encrypting for 4F2A 9C1B… · AES-256-GCM``."""
+    groups, ``Encrypting for 4F2A 9C1B… · AES-256-GCM``, with ``hybrid post-quantum`` before
+    the cipher when the key exchange is."""
     cipher = catalog.cipher(options.cipher).name
 
     if options.recipient is None:
         return f"Encrypting · {cipher}"
 
-    return f"Encrypting for {service_keys.short_fingerprint(options.recipient)} · {cipher}"
+    recipient = f"Encrypting for {service_keys.short_fingerprint(options.recipient)}"
+
+    if options.key_exchange is KeyExchange.POST_QUANTUM:
+        return f"{recipient} · {key_exchanges.NAMES[KeyExchange.POST_QUANTUM]} · {cipher}"
+
+    return f"{recipient} · {cipher}"
 
 
 _FORMAT_NAMES = {**image.OUTPUT_FORMATS, **jpeg.OUTPUT_FORMATS}

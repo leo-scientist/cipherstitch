@@ -154,6 +154,7 @@ def _hide_options(
             is_research=is_research,
             settings=settings,
             recipient=recipient,
+            post_quantum=args.post_quantum,
         )
 
     try:
@@ -192,7 +193,7 @@ def _hide(args: argparse.Namespace) -> None:
         service.check_keyfile(args.keyfile)  # before the password is typed twice
 
     if recipient is not None:
-        cli_keys.tell_recipient(recipient)
+        cli_keys.tell_recipient(recipient, options)
     elif options.is_encrypted:
         password = cli_keys.ask_new_secret("Password")
         options = replace(options, password=password, keyfile=args.keyfile)
@@ -339,8 +340,9 @@ def _capacity(args: argparse.Namespace) -> None:
     """Both modes on the first line, e.g. ``LSB: 8424 bytes in Standard mode (the advised
     size), 76895 bytes in Research mode``, or Research's number and why Standard mode can't
     use the carrier. When neither can, Standard's error, as for a hide. The second line is
-    the same for a public key (``cli_keys.key_room``). Only ``--research`` lets the
-    extensions' methods count, which loads them."""
+    the same for a public key (``cli_keys.key_room``), and with ``--research`` a third for
+    hybrid post-quantum key exchange. Only ``--research`` lets the extensions' methods count,
+    which loads them."""
     _warn_about_failures(args)
 
     def research_capacity() -> service.ModeCapacity:
@@ -357,7 +359,7 @@ def _capacity(args: argparse.Namespace) -> None:
         # Research mode knows the suffixes the extensions' methods add, Standard mode doesn't.
         reason = str(exc) if isinstance(exc, NotAvailableError) else f"{standard.OFF}: {exc}"
         print(f"{_method_name(in_research)}: {in_research.size} bytes in Research mode. {reason}")
-        print(cli_keys.key_room(args.image, None, in_research, with_extensions=args.research))
+        _print_key_rooms(args, None, in_research)
 
         return
 
@@ -372,7 +374,22 @@ def _capacity(args: argparse.Namespace) -> None:
         standard_with = f"{standard_size} with {_method_name(in_standard)} (the advised size)"
         print(f"{standard_with}, {research_size} with {_method_name(in_research)}")
 
+    _print_key_rooms(args, in_standard, in_research)
+
+
+def _print_key_rooms(
+    args: argparse.Namespace,
+    in_standard: service.ModeCapacity | None,
+    in_research: service.ModeCapacity,
+) -> None:
     print(cli_keys.key_room(args.image, in_standard, in_research, with_extensions=args.research))
+
+    if args.research:  # without it, the output stays as it was before post-quantum keys
+        post_quantum = service.KeyExchange.POST_QUANTUM
+        room = cli_keys.key_room(
+            args.image, None, in_research, with_extensions=True, key_exchange=post_quantum
+        )
+        print(room)
 
 
 def _method_name(found: service.ModeCapacity) -> str:
@@ -517,7 +534,8 @@ def _build_parser() -> argparse.ArgumentParser:
         "capacity",
         help="show how many bytes a payload may take in a carrier, in Standard mode (the advised "
         "size) and in Research mode (the capacity), then on a second line the same for a file "
-        "hidden for a public key. The framing comes out of that room",
+        "hidden for a public key, and with --research on a third for hybrid post-quantum key "
+        "exchange. The framing comes out of that room",
     )
     capacity.add_argument(
         "image",
@@ -528,7 +546,8 @@ def _build_parser() -> argparse.ArgumentParser:
     capacity.add_argument(
         "--research",
         action="store_true",
-        help="let the extensions' methods count for Research mode, for a file only they take",
+        help="let the extensions' methods count for Research mode, for a file only they take, "
+        "and add the room with hybrid post-quantum key exchange",
     )
     capacity.set_defaults(handler=_capacity, profile=None)
 
@@ -596,6 +615,24 @@ def _add_hide_arguments(hide: argparse.ArgumentParser) -> None:
         help="hide for someone's public key instead of a password: its text (ciphst1...) or "
         "its .cspub file. Only their private key reveals the file. Not with -e, --keyfile or "
         "--cipher none",
+    )
+    exchange = hide.add_mutually_exclusive_group()
+    exchange.add_argument(
+        "--pq",
+        dest="post_quantum",
+        action="store_const",
+        const=True,
+        help="with --recipient and --research, hybrid post-quantum key exchange, which needs a "
+        "PQ-ready key (ciphstpq1...). It adds 1.2 KiB and is built on IETF drafts. Research "
+        "mode's default for a PQ-ready key",
+    )
+    exchange.add_argument(
+        "--classical",
+        dest="post_quantum",
+        action="store_const",
+        const=False,
+        help="with --recipient, classical key exchange, 16 bytes, also for a PQ-ready key. "
+        "Standard mode always uses it",
     )
     hide.add_argument(
         "--carrier",

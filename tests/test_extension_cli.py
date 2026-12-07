@@ -162,7 +162,8 @@ def test_capacity_counts_an_extensions_method_only_with_research(
     assert _run(capsys, "capacity", cover, "--research") == (
         0,
         f"Byte LSB: 512 bytes in Research mode. {refusal}\n"
-        "For a public key: 496 bytes in Research mode\n",
+        "For a public key: 496 bytes in Research mode\n"
+        "For hybrid post-quantum key exchange: 0 bytes in Research mode\n",
         f"warning: {BROKEN}\n",
     )
 

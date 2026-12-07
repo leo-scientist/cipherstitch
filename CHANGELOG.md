@@ -30,6 +30,18 @@ yet go under *Unreleased*.
   choose *Password*, switch Research mode or close the window, so the next files don't ask
   again. When nothing is found, the error names your key's fingerprint to check with the
   sender, and the result card says *classical key exchange*.
+- Post-quantum keys in Research mode: `ciphst keygen --pq --research` makes a PQ-ready key,
+  whose public key (`ciphstpq1…`, about 2000 characters) adds a post-quantum part. Research
+  mode hides for it with hybrid post-quantum key exchange, X-Wing over X25519 and
+  ML-KEM-768 with the ciphertext encoded by Kemeleon, so the file stays unreadable to a
+  future quantum computer. It adds 1268 bytes and is built on IETF drafts. `ciphst hide
+  --classical` uses only the key's classical part, `--pq` asks for post-quantum, and the
+  command says which one it used. Research mode warns when the post-quantum part takes more
+  than a quarter of the carrier, and never refuses for it. Standard mode hides for a
+  PQ-ready key through its classical part, with a note, and its reveal finds either kind.
+  `ciphst capacity --research` adds the room with post-quantum key exchange, and
+  `hide_file` takes `post_quantum=`. Without ML-KEM in the `cryptography` package, a
+  PQ-ready key still works classically.
 - The app makes key pairs too: the header's *Keys* menu, in both modes, opens a sheet with
   *New key pair…* (a passphrase with the mode's password minimum, then where to save the
   private key, never over a file) and *Get a public key back…* (a private key and its
@@ -38,9 +50,10 @@ yet go under *Unreleased*.
 
 ### Changed
 
-- Two abbreviated options need more letters, since new options share their start:
+- Some abbreviated options need more letters, since new options share their start:
   `ciphst hide --re` (now also `--recipient`) must be at least `--res` for `--research`,
-  and `ciphst reveal --pr` (now also `--private-key`) at least `--pro` for `--profile`.
+  `ciphst hide --p` (now also `--pq`) at least `--pr` for `--profile`, and
+  `ciphst reveal --pr` (now also `--private-key`) at least `--pro` for `--profile`.
 - A simpler app. Hide asks three numbered questions, *What to hide*, *Hide it in* and *Who
   can open it*, and Reveal two, *File to reveal* and *Unlock with*. Each turns into a check
   once answered, and an empty step is a card to drop a file on or click.

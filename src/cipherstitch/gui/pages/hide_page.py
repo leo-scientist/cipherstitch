@@ -322,11 +322,12 @@ class HidePage(OperationPage):
 
     def options(self) -> service.HideOptions:
         """A password and a keyfile, or their public key: never both. The other side's input
-        stays in its field, unused."""
+        stays in its field, unused. The key exchange is the classical one the Options show."""
         is_encrypted = self.cipher.cipher().id != CipherId.NONE
         uses_key = self._secret.uses_key(is_encrypted=is_encrypted)
         uses_password = is_encrypted and not uses_key
         password = self.password.text() if uses_password else None
+        key = self.recipient.key() if uses_key else None
 
         return service.HideOptions(
             carrier=self._kind,
@@ -336,7 +337,8 @@ class HidePage(OperationPage):
             is_research=self._is_research,
             settings=self._settings,
             keyfile=self.keyfile.path() if uses_password else None,
-            recipient=self.recipient.key() if uses_key else None,
+            recipient=key,
+            post_quantum=None if key is None else False,
         )
 
     def _payload(self) -> tuple[str, int] | None:

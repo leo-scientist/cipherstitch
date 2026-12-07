@@ -83,6 +83,10 @@ _STRUCTURAL: dict[MethodKey, str] = {
         "and its changes fill the top of the picture."
     ),
 }
+POST_QUANTUM_SHARE = 4
+"""Research mode warns when post-quantum's part of the frame, its encoded ML-KEM ciphertext,
+takes more than one part in this many of the carrier's capacity (the owner's D4: about 5 KiB).
+It never refuses: a payload that doesn't fit is refused by the capacity check."""
 EXTENSION_RISK = (
     "This method comes from an extension. CipherStitch hasn't measured how detectable it is."
 )
@@ -118,6 +122,7 @@ def detection_risks(
     the channels' ``tuning``, in a recipient frame with ``key_exchange``."""
     risks = (
         _fill_risk(fill),
+        _post_quantum_risk(fill, key_exchange),
         *_cover_risks(method, carrier),
         _flat_risk(method, carrier, fill, tuning, key_exchange),
         _structural_risk(method, tuning),
@@ -186,6 +191,25 @@ def _fill_risk(fill: Fill | None) -> str | None:
     return (
         f"The payload takes {taken} of the carrier, which makes it easier to detect. "
         f"Keep it to {advised} or less."
+    )
+
+
+def _post_quantum_risk(fill: Fill | None, key_exchange: KeyExchange | None) -> str | None:
+    """A hybrid post-quantum frame's encoded ML-KEM ciphertext in a small carrier, against
+    what classical key exchange takes there: the 16 bytes more of its 32-byte prefix."""
+    if key_exchange is not KeyExchange.POST_QUANTUM or fill is None:
+        return None
+
+    part = KeyExchange.POST_QUANTUM.kem_size
+
+    if part * POST_QUANTUM_SHARE <= fill.capacity:
+        return None
+
+    classical = format_size(container.RECIPIENT_EXTRA_SIZE)
+
+    return (
+        f"The post-quantum part takes {format_size(part)}, over a quarter of what this file "
+        f"holds. Classical key exchange takes {classical}."
     )
 
 

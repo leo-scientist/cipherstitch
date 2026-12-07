@@ -132,6 +132,7 @@ rule out, and warns about the rest.
 | Subkeys         | HKDF-SHA256, one per cipher and one for the keyed order                |
 | Salt            | 16 random bytes, fresh for every embedding                             |
 | Public keys     | X25519 (DHKEM of RFC 9180), the stored key encoded with Elligator 2    |
+| Post-quantum keys | Research mode: X-Wing (X25519 and ML-KEM-768), the ML-KEM ciphertext encoded with Kemeleon |
 | Default cipher  | AES-256-GCM                                                            |
 | Other ciphers   | ChaCha20-Poly1305, XChaCha20-Poly1305, AES-256-CBC + HMAC-SHA256, Fernet |
 
@@ -218,11 +219,12 @@ construction is in [Stored format](format.md#recipient-frames).
   stored bytes look like any others. Research mode's public or sequential order gives that
   up as it does for a password (see
   [A public or sequential order](#what-it-does-not-protect)).
-- **No protection from a quantum computer.** The key exchange is X25519. A large quantum
-  computer, if one is ever built, could work out the exchange from the public key and the
-  stored bytes, then read the payload. A password doesn't have this weakness: AES-256 under
-  a key from Argon2id stays out of its reach. For a secret that must stay secret for
-  decades, use a password.
+- **No protection from a quantum computer.** Classical key exchange is X25519. A large
+  quantum computer, if one is ever built, could work out the exchange from the public key
+  and the stored bytes, then read the payload. A password doesn't have this weakness:
+  AES-256 under a key from Argon2id stays out of its reach. For a secret that must stay
+  secret for decades, use a password, or a [post-quantum key](#post-quantum-keys) in
+  Research mode.
 - **No proof of who sent it.** Anyone who has your public key can hide a file for you, and
   the file doesn't show who did. Treat a revealed file as coming from an unknown sender
   unless you learn otherwise.
@@ -241,6 +243,36 @@ construction is in [Stored format](format.md#recipient-frames).
   lost for good. Keep a copy of the file somewhere safe.
 - **One recipient per file.** The sender can't reveal the file either, so they should keep
   the original.
+
+### Post-quantum keys
+
+Research mode can make a PQ-ready key, whose public key has a post-quantum part next to the
+classical one, and hide for it with hybrid post-quantum key exchange. The construction is in
+[Stored format](format.md#post-quantum-frames).
+
+- **What it adds.** Hybrid post-quantum key exchange is X-Wing: X25519 and ML-KEM-768
+  together. The payload's keys depend on both, so it stays confidential as long as either
+  holds. A future quantum computer that breaks X25519 still can't read the file.
+- **What a quantum computer could still see.** The values that hold the payload follow from
+  the X25519 part alone, as in a classical frame. A quantum computer that breaks X25519
+  could work out that order from the public key and the stored bytes, find the payload and
+  read the length the trellis channels store with it. It would see that the file holds a
+  payload, and how large it is, but could not read it.
+- **Built on drafts.** X-Wing (draft-connolly-cfrg-xwing-kem-11) and Kemeleon
+  (draft-irtf-cfrg-kemeleon-02), which makes the ML-KEM ciphertext look like random bytes,
+  are IETF drafts, not standards yet, and Kemeleon has no published test vectors.
+  CipherStitch freezes its reading of both with its own vectors, so a later draft won't
+  change files already hidden. That is why post-quantum keys are in Research mode only.
+- **It takes room.** The encoded ML-KEM ciphertext takes 1252 bytes, so a post-quantum frame
+  takes 1268 bytes more than a password's. Those bytes look random, like the rest of the
+  frame. Research mode warns when they take more than a quarter of what a carrier holds,
+  and never refuses for it.
+- **Standard mode uses the classical part.** A PQ-ready key works wherever a classical key
+  does. Standard mode hides for it with classical key exchange and says so. Its reveal
+  finds a file hidden either way with the PQ-ready private key.
+- **It needs ML-KEM.** The `cryptography` package must be built with OpenSSL 3.5 or later,
+  as its published wheels are. Without it, a PQ-ready key still works through its classical
+  part, and only post-quantum key exchange is refused.
 
 ## Handling files
 

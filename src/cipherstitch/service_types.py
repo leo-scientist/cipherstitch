@@ -5,7 +5,7 @@ estimates and results. The service re-exports them, so the front ends use them a
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from cipherstitch import catalog, standard
+from cipherstitch import catalog, key_exchanges, standard
 from cipherstitch.catalog import CarrierKind, CipherId, CipherKey, MethodId, MethodKey
 from cipherstitch.params.settings import STANDARD as STANDARD_SETTINGS
 from cipherstitch.params.settings import Settings
@@ -17,7 +17,9 @@ from cipherstitch.recipients.keys import PublicKey
 class HideOptions:
     """What to hide with: Standard mode's rules unless ``is_research``. Only Research mode
     reads ``settings``. ``keyfile`` joins the password (keyfiles.py). A ``recipient`` hides for
-    that public key instead of a password, with no keyfile, and never without a cipher."""
+    that public key instead of a password, with no keyfile, and never without a cipher.
+    ``post_quantum`` chooses its key exchange: ``None`` the mode's default, ``True`` hybrid
+    post-quantum (Research mode, a PQ-ready key), ``False`` classical."""
 
     carrier: CarrierKind = CarrierKind.IMAGE
     method: MethodKey = MethodId.LSB
@@ -27,6 +29,7 @@ class HideOptions:
     settings: Settings = STANDARD_SETTINGS
     keyfile: Path | None = None
     recipient: PublicKey | None = None
+    post_quantum: bool | None = None
 
     @property
     def is_encrypted(self) -> bool:
@@ -34,8 +37,11 @@ class HideOptions:
 
     @property
     def key_exchange(self) -> KeyExchange | None:
-        """The key exchange of a hide for a ``recipient``, none with a password or none at all."""
-        return None if self.recipient is None else KeyExchange.CLASSICAL
+        """The key exchange of a hide for a ``recipient`` by the mode's rules and
+        ``post_quantum`` (key_exchanges.resolved), none with a password or none at all."""
+        return key_exchanges.resolved(
+            self.recipient, is_research=self.is_research, post_quantum=self.post_quantum
+        )
 
     @property
     def mode_settings(self) -> Settings:

@@ -7,15 +7,16 @@ the same files.
 ## Command line
 
 ```text
-ciphst hide CARRIER FILE -o OUTPUT [--research] [-e] [--keyfile KEYFILE] [-r KEY]
-            [--carrier KIND] [--method METHOD] [--cipher CIPHER] [--profile PROFILE]
+ciphst hide CARRIER FILE -o OUTPUT [--research] [-e] [--keyfile KEYFILE]
+            [-r KEY [--pq | --classical]] [--carrier KIND] [--method METHOD]
+            [--cipher CIPHER] [--profile PROFILE]
 ciphst reveal CARRIER [-d DIR] [-e] [--keyfile KEYFILE] [-k PRIVATE_KEY]
               [--research --method METHOD --cipher CIPHER] [--profile PROFILE]
 ciphst capacity CARRIER [--research]
 ciphst extensions
 ciphst passphrase
 ciphst keyfile PATH
-ciphst keygen PATH [--public PATH] [--research]
+ciphst keygen PATH [--public PATH] [--research [--pq]]
 ciphst pubkey PATH [--public PATH]
 ciphst --version
 ```
@@ -32,6 +33,8 @@ Hides `FILE` in `CARRIER` and saves the result to `OUTPUT`, in
 | `-e`, `--encrypt`      | with `--research`, ask for a password and encrypt with AES-256-GCM. Standard mode always does |
 | `--keyfile KEYFILE`    | a [keyfile](security.md#keyfiles) that joins the password. Encrypts, as `-e` does |
 | `-r`, `--recipient KEY` | hide for someone's [public key](#public-keys) instead of a password: its text or its `.cspub` file. Not with `-e`, `--keyfile` or `--cipher none` |
+| `--pq`                 | with `-r` and `--research`, [hybrid post-quantum](#post-quantum-keys) key exchange, which needs a PQ-ready key. Research mode's default for one |
+| `--classical`          | with `-r`, classical key exchange, also for a PQ-ready key. Standard mode always uses it |
 | `--cipher CIPHER`      | the cipher (any cipher but `none` implies `--encrypt`)                  |
 | `--method METHOD`      | the embedding method                                                    |
 | `--carrier KIND`       | `image`, `audio`, `document` or `text`, checked against the extension   |
@@ -57,7 +60,9 @@ one in Research mode names the choices.
 - **Checks first:** the options, the output format and, in Standard mode, the advised size
   are checked before you are asked for the password. You type the password twice, and it
   must not be empty. Its strength is checked once you have typed it. With `-r` there is no
-  password, and the command prints the fingerprint of the key it hides for.
+  password, and the command prints the fingerprint of the key it hides for. When the key is
+  PQ-ready or in Research mode, it also prints the key exchange it uses and what that means
+  (see [Post-quantum keys](#post-quantum-keys)).
 - **Without encryption** (`--research` without `-e`) the command prints
   `warning: without --encrypt anyone who finds the payload can read it`.
 - **An option Standard mode turns off** fails with `Off in Standard mode …`. When Research
@@ -124,9 +129,10 @@ ciphst reveal photo-2.png --profile fast.csprofile
 ### `capacity`
 
 Prints how many bytes the carrier has room for in each mode on a first line, and the same
-for a file hidden for a public key on a second line. The 16-byte nonce or salt, the frame,
-the file name and any encryption overhead come out of that room, so the file itself must be
-a little smaller:
+for a file hidden for a public key on a second line. With `--research` a third line gives
+the room with hybrid post-quantum key exchange. The 16-byte nonce or salt, the frame, the
+file name and any encryption overhead come out of that room, so the file itself must be a
+little smaller:
 
 - **Standard mode:** the advised size, which is Standard mode's limit, with its own
   default method for the carrier (*DCT* for a JPEG or a camera RAW).
@@ -135,7 +141,7 @@ a little smaller:
 When the two modes pick different methods, each number names its own. When Standard mode
 can't use the carrier, its reason takes the place of its number. Research mode's number
 counts the built-in methods only. `--research` lets an extension's method count too, for a
-file only an extension takes, and loads the extensions to find it.
+file only an extension takes, and loads the extensions to find it, and adds the third line.
 
 The second line is the room for a file hidden for a [public key](#public-keys), whose frame
 stores a 32-byte key in place of the 16-byte salt. It counts the modes the first line
@@ -151,11 +157,17 @@ For a public key: 60 bytes in Standard mode, 617 bytes in Research mode
 $ ciphst capacity notes.md
 Zero-width characters: 2700 bytes in Research mode. Off in Standard mode: no recommended method for this carrier
 For a public key: 2684 bytes in Research mode
+$ ciphst capacity photo.png --research
+LSB: 2448 bytes in Standard mode (the advised size), 20144 bytes in Research mode
+For a public key: 2432 bytes in Standard mode, 20128 bytes in Research mode
+For hybrid post-quantum key exchange: 18876 bytes in Research mode
 ```
 
 The first is a 60 × 40 picture, and another picture of that size gives nearly the same
 numbers (about 630 bytes in Research mode). A 512 × 512 photo is advised about 8 400
-bytes of its 76 000 or so.
+bytes of its 76 000 or so. The third line is the Research room less the 1268 bytes a
+post-quantum frame takes beyond a password's, or why it can't run: Standard mode never uses
+it, and it needs ML-KEM.
 
 ### `extensions`
 
@@ -216,6 +228,11 @@ The public key goes to stdout and everything else to stderr, so
 `ciphst keygen me.cskey > me.pub` keeps the key alone in a file. `--public PATH` saves it in
 a `.cspub` file too. If that save fails, the private key is already saved, and the error
 says so: `ciphst pubkey` saves the public key once the problem is solved.
+
+`--pq`, with `--research`, makes a PQ-ready key instead, whose public key starts with
+`ciphstpq1` and is about 2000 characters long (see [Post-quantum keys](#post-quantum-keys)).
+Without `--research` it fails with `Off in Standard mode: post-quantum encryption is in
+Research mode (--research)` before the passphrase is asked for.
 
 ```text
 $ ciphst keygen me.cskey --public me.cspub
@@ -637,6 +654,57 @@ passphrase, CipherStitch included, and every file hidden for that key is then lo
 copy of the file somewhere safe, and keep it to yourself: whoever has it can try passphrases
 offline.
 
+### Post-quantum keys
+
+A classical key's exchange is X25519, which a large quantum computer could one day break.
+Research mode also makes **PQ-ready** keys, which add a post-quantum part, and hides for
+them with **hybrid post-quantum** key exchange, X25519 and ML-KEM-768 together. A file
+hidden that way stays unreadable as long as either one holds. The way they are joined
+(X-Wing) and the encoding that makes the ML-KEM ciphertext look random (Kemeleon) are IETF
+drafts, which is why they are in Research mode only. The
+[security model](security.md#post-quantum-keys) says what this protects and what it doesn't.
+
+**Make a PQ-ready key** with `--pq` and `--research`. Its public key starts with
+`ciphstpq1` and is about 2000 characters long. The private key file is the same as a
+classical one's.
+
+```bash
+ciphst keygen me.cskey --public me.cspub --research --pq
+```
+
+**Hide for a PQ-ready key** in Research mode, and hybrid post-quantum key exchange is the
+default. The command says which key exchange it used:
+
+```text
+$ ciphst hide photo.png report.pdf -o photo-2.png -r anna.cspub --research
+Hiding for the public key with the fingerprint AAC7 FE79 99E3 7D3C 1B39. Check it with the recipient, in person or by phone
+Key exchange: hybrid post-quantum. Uses both parts of their PQ-ready key. Adds 1.2 KiB, built on IETF drafts.
+Hidden report.pdf in photo-2.png
+```
+
+- `--classical` uses only the key's classical part, which adds 16 bytes as for any public
+  key. `--pq` asks for hybrid post-quantum, and fails for a classical key with `Their public
+  key is classical, so it has no post-quantum part to use`.
+- The post-quantum part takes 1252 bytes of the carrier, 1268 more than a password in all.
+  When that is more than a quarter of what the carrier holds, under about 5 KiB, a
+  `warning: The post-quantum part takes 1.2 KiB, over a quarter of what this file holds.
+  Classical key exchange takes 16 B.` comes first. It never stops the hide. A payload too
+  large with the post-quantum part fails as any payload too large does, and
+  `ciphst capacity --research` shows the room.
+- In Standard mode a PQ-ready key works as a classical key, through its classical part, and
+  the command says so: `Key exchange: classical. Their key is PQ-ready, but Standard uses
+  its classical part. Turn Research on to try the post-quantum part.` Standard mode refuses
+  `--pq`, with a hint to add `--research`.
+
+**Reveal** as with any private key, `-k me.cskey`, in either mode: the reveal tries both key
+exchanges a PQ-ready key allows, so it doesn't matter which one the sender used.
+
+Post-quantum key exchange needs ML-KEM, which the `cryptography` package has when it is
+built with OpenSSL 3.5 or later, as its published wheels are. Without it, a PQ-ready key
+still works through its classical part, and `keygen --pq`, `hide --pq` and Research mode's
+default for a PQ-ready key fail with `Post-quantum encryption needs ML-KEM, …`. Add
+`--classical` to hide for the key's classical part.
+
 ## Profiles
 
 A hidden file never carries its settings, since anything in it would show that a payload is
@@ -696,10 +764,16 @@ revealed = reveal_file("cover-2.png", Path("out"), password=password)
 Paths may be strings or `pathlib.Path` objects.
 
 - `hide_file(carrier_path, secret_path, output_path, password=None, *, research=False,
-  keyfile=None, recipient=None)` hides in Standard mode, which encrypts with AES-256-GCM and
-  needs a very strong password. A [keyfile](security.md#keyfiles) joins the password. A
-  `recipient` hides the file for that [public key](#public-keys) instead of a password: its
-  text (a string starting `ciphst1`) or the path of its `.cspub` file.
+  keyfile=None, recipient=None, post_quantum=None)` hides in Standard mode, which encrypts
+  with AES-256-GCM and needs a very strong password. A [keyfile](security.md#keyfiles) joins
+  the password. A `recipient` hides the file for that [public key](#public-keys) instead of
+  a password: its text (a string starting `ciphst1` or `ciphstpq1`) or the path of its
+  `.cspub` file. Its key exchange follows the mode, classical in Standard mode and
+  [hybrid post-quantum](#post-quantum-keys) for a PQ-ready key with `research=True`.
+  `post_quantum=False` keeps it classical, and `post_quantum=True` asks for post-quantum,
+  which Standard mode and a classical key refuse with `NotAvailableError`. `post_quantum`
+  goes only with a `recipient`: without one it is refused with `Key exchange applies only to
+  a public key`.
   With `research=True`, it encrypts when a password is given and stores a masked plain
   frame otherwise (see [Stored format](format.md#unencrypted)). The password must still
   be strong, as Research mode's `crypto.minpw` parameter asks by default. Pass other
@@ -771,6 +845,9 @@ print(result.path, result.method, result.cipher)
 | `Couldn't unlock … The passphrase is wrong, …`                | type the private key's passphrase again, and check that the file is your `.cskey` |
 | `This isn't a CipherStitch public key …`, `… isn't a CipherStitch public key` | give the text that starts `ciphst1`, or the `.cspub` file |
 | `… is damaged and its checksum doesn't match`                 | a character changed or went missing. Ask the recipient to send the key again, or use their `.cspub` file |
+| `Post-quantum encryption needs ML-KEM, …`                     | add `--classical` to hide for the key's classical part, or install `cryptography` from its published wheels, which have ML-KEM |
+| `Their public key is classical, so it has no post-quantum part to use` | leave out `--pq`, or ask the recipient for a PQ-ready key   |
+| `warning: The post-quantum part takes 1.2 KiB, …`             | use a larger carrier, or `--classical` if the recipient doesn't need post-quantum protection |
 | `… already contains zero-width characters`                    | use another text as the carrier                                 |
 | `… uses an unsupported package layout`                        | save the DOCX again from a word processor, or use `--method whitespace` |
 | `… already exists in …`                                       | reveal into another directory, or move the existing file        |

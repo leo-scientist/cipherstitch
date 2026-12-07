@@ -33,6 +33,8 @@ flowchart TD
 | `offers.py`                 | what each mode lists: carriers, methods, ciphers, suffixes, extensions      |
 | `service_keys.py`           | keyfiles, passphrases and the key pairs of hiding for a public key          |
 | `service_steps.py`          | the names of the steps hiding and revealing report                          |
+| `service_space.py`          | a carrier's capacity for each frame's prefix, cached per version of the file |
+| `key_exchanges.py`          | the key exchange of a hide for a public key by mode, its refusals and notes |
 | `standard.py`               | Standard mode's rules, and the cover rules Research keeps as parameters     |
 | `params/`                   | Research's parameters, `engine`, which makes them what methods read, and `profile` (`.csprofile` files) |
 | `password.py`               | the password strength the meter shows and the modes require                 |
@@ -278,6 +280,14 @@ service's validation both read it.
   `service_keys.py`, and the service re-exports them. A recipient frame takes 16 bytes
   more than a password frame on every channel, so `estimate`, Standard's advised limit and
   the flat-cover advice count them (`HideOptions.key_exchange`).
+- `HideOptions.post_quantum` chooses the key exchange of a hide for a public key, `None` for
+  the mode's default, and `HideOptions.key_exchange` resolves it in `key_exchanges.py`:
+  Standard mode is always classical, a PQ-ready key through its classical part, and
+  Research mode is hybrid post-quantum for a PQ-ready key unless classical is chosen.
+  `unavailable_reason` refuses post-quantum in Standard mode, for a classical key and
+  without ML-KEM. `key_exchange_note` and `post_quantum_reason` give the front ends the
+  same words, and `risks.py` warns when the post-quantum part takes more than a quarter of
+  the carrier.
 - `reveal_methods` lists the methods that can have hidden a payload in a file's type, for
   Research mode's Reveal. `carrier_for_path`, `carrier_suffixes` and `reveal_suffixes` give
   the carrier type of a file and the suffixes the file dialogs offer, by mode.

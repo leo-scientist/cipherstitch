@@ -18,6 +18,7 @@ from cipherstitch import (
     risks,
     service,
     service_keys,
+    service_space,
     standard,
 )
 from cipherstitch.catalog import CipherId, MethodId, MethodKey
@@ -424,7 +425,9 @@ def test_a_channel_without_a_wide_prefix_has_no_room_for_a_recipient(tmp_path: P
 
     cover = tmp_path / "cover.bin"
     cover.write_bytes(b"x")
-    space = service._carrier_space(lambda *_args: Bare(), cover, (0, 0, 0, 0), methods.STANDARD)
+    space = service_space.carrier_space(
+        lambda *_args: Bare(), cover, (0, 0, 0, 0), methods.STANDARD
+    )
 
     assert (space.capacity(0), space.capacity(16), space.capacity(32)) == (1000, 984, 0)
     assert container.framing_size(space, "a", CipherId.AES_GCM, KeyExchange.CLASSICAL) > 1000

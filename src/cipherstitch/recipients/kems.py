@@ -214,6 +214,17 @@ def xwing_secret(mlkem_secret: bytes, exchange: Exchange) -> bytes:
     return hashlib.sha3_256(material + _XWING_LABEL).digest()
 
 
+def is_mlkem_available() -> bool:
+    """Whether OpenSSL has ML-KEM, so that post-quantum keys and frames can be made: a fresh
+    key pair, about 0.1 ms, tells, where a version number might not."""
+    try:
+        MLKEM768PrivateKey.generate()
+    except UnsupportedAlgorithm:
+        return False
+
+    return True
+
+
 def _with_mlkem[Key](make: Callable[[], Key]) -> Key:
     """``make()``, or ``NotAvailableError`` when OpenSSL has no ML-KEM (a build against
     OpenSSL older than 3.5)."""

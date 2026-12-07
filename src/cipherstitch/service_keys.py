@@ -5,7 +5,15 @@ lines. The service re-exports the public names, so the front ends call
 
 from pathlib import Path
 
-from cipherstitch import catalog, container, keyfiles, passphrase, service_types, standard
+from cipherstitch import (
+    catalog,
+    container,
+    key_exchanges,
+    keyfiles,
+    passphrase,
+    service_types,
+    standard,
+)
 from cipherstitch.container import Capacity
 from cipherstitch.errors import CipherStitchError, NotAvailableError, WeakPasswordError
 from cipherstitch.files import regular_file_problem
@@ -101,9 +109,12 @@ def new_private_key(
     """A new private key, saved to ``path`` locked with ``passphrase``, which the mode checks
     as it checks a password: Standard mode needs a very strong one, Research mode what
     ``crypto.minpw`` sets, and both one that isn't empty. Only Research mode makes
-    post-quantum keys. Never replaces a file at ``path``."""
-    if kind is Kind.POST_QUANTUM and not is_research:
-        raise NotAvailableError(standard.POST_QUANTUM_OFF)
+    post-quantum keys, and only with ML-KEM. Never replaces a file at ``path``."""
+    if kind is Kind.POST_QUANTUM:
+        reason = key_exchanges.post_quantum_reason(is_research=is_research)
+
+        if reason is not None:
+            raise NotAvailableError(reason)
 
     if not passphrase:
         raise CipherStitchError("A private key needs a passphrase")
@@ -118,10 +129,15 @@ def new_private_key(
 
 
 def recipient_problem(options: HideOptions) -> str | None:
-    """Why ``options`` can't hide for their recipient (D11): a public key takes no password and
-    no keyfile, and always encrypts. ``None`` without a recipient."""
+    """Why ``options`` can't hide for their recipient: a public key takes no password and no
+    keyfile, and always encrypts (D11), and its key exchange must be one the mode and the key
+    allow (key_exchanges.problem). ``None`` without a recipient or a key exchange chosen."""
+    exchange_problem = key_exchanges.problem(
+        options.recipient, is_research=options.is_research, post_quantum=options.post_quantum
+    )
+
     if options.recipient is None:
-        return None
+        return exchange_problem
 
     if options.password:
         return container.NOT_BOTH_KEYS
@@ -132,7 +148,17 @@ def recipient_problem(options: HideOptions) -> str | None:
     if not options.is_encrypted:
         return container.RECIPIENT_NEEDS_A_CIPHER
 
-    return None
+    return exchange_problem
+
+
+def key_exchange_note(options: HideOptions) -> str | None:
+    """What a front end says about the key exchange of ``options``' hide for a public key:
+    that Standard mode uses a PQ-ready key's classical part, or in Research mode which part
+    it uses and what that adds. ``None`` for a classical key in Standard mode or without a
+    recipient."""
+    return key_exchanges.note(
+        options.recipient, is_research=options.is_research, post_quantum=options.post_quantum
+    )
 
 
 def short_fingerprint(key: PublicKey) -> str:

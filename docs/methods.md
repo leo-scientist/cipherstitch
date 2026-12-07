@@ -28,8 +28,9 @@ an Experimental baseline that any detector should find.
 The capacity is the raw room in the carrier. The payload also carries its file name, a
 small frame and 16 random bytes (a nonce, or the salt when it is encrypted), plus the
 cipher overhead when it is encrypted. A file hidden for a public key carries 32 bytes in
-place of the salt (its key exchange, which looks random), so it takes 16 bytes more. The
-app's capacity meter and `ciphst hide` account for all of it.
+place of the salt (its key exchange, which looks random), so it takes 16 bytes more. Research
+mode's hybrid post-quantum key exchange adds an encoded ML-KEM ciphertext of 1252 bytes, which
+looks random too, to that. The app's capacity meter and `ciphst hide` account for all of it.
 
 ## Keyed and public order
 
