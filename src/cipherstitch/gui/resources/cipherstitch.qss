@@ -197,6 +197,10 @@ QScrollArea#optionRows { background: transparent; border: 0; border-top: 1px sol
 QFrame#optionsSheet QLabel[role="sheetTitle"] { font-size: 16px; }
 QScrollArea#optionRows > QWidget > QWidget { background: transparent; }
 
+/* — error block: what went wrong under a form's inputs, then lines on what to check — */
+QFrame#errorBlock { border: 1px solid #5d5294; border-radius: 8px; }
+QLabel[role="errorTitle"] { color: #d2cefd; font-size: 13px; }
+
 /* — Research banner under the header — */
 QFrame#researchBanner { background: #2b2741; border-radius: 8px; }
 QFrame#researchBanner QLabel { color: #d2cefd; font-size: 12px; }

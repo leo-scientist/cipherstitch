@@ -23,6 +23,24 @@ yet go under *Unreleased*.
 - Two abbreviated options need more letters, since new options share their start:
   `ciphst hide --re` (now also `--recipient`) must be at least `--res` for `--research`,
   and `ciphst reveal --pr` (now also `--private-key`) at least `--pro` for `--profile`.
+- A simpler app. Hide asks three numbered questions, *What to hide*, *Hide it in* and *Who
+  can open it*, and Reveal two, *File to reveal* and *Password*. Each turns into a check once
+  answered, and an empty step is a card to drop a file on or click.
+- The app's other choices moved to one Options line under the steps, which shows each
+  option's value as a token: method, encryption, keyfile, Research parameters and where the
+  file goes. A token opens a popover with that option, and *All options…* opens a sheet with
+  every option. They last until the window closes, and the app still keeps no settings.
+- The carrier file decides its kind, so the carrier type control is gone. The file's chip
+  names the kind, the capacity bar reads like *24.6 KiB of 31.5 KiB safe size*, and the
+  detection advice sits under the bar instead of in a row of its own.
+- The password and its repeat sit side by side over one strength label, which says whether
+  they match and what the mode needs.
+- The footer always says what to do next, such as *Choose a file to hide it in* or *Enter
+  the password twice*. Its buttons read *Hide* and *Reveal*.
+- A reveal that finds nothing shows one block under the password, *Nothing found with this
+  password.*, with short lines on what to check.
+- Research mode is a switch named *Research* with a banner under the header on both pages.
+  Standard mode's note line is gone.
 
 ## [0.2.0] - 2026-12-03
 

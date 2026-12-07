@@ -45,9 +45,14 @@ class HideChoices:
     output: Path | None
 
 
+def parameters_value(changed: int) -> str:
+    """The Research parameters token's value: how many differ from Standard's."""
+    return f"{changed} changed" if changed else "Standard parameters"
+
+
 def hide_tokens(choices: HideChoices) -> list[Token]:
     """Method, encryption, the keyfile when encrypting, Research's parameters, the output."""
-    changed = f"{choices.changed} changed" if choices.changed else "Standard parameters"
+    changed = parameters_value(choices.changed)
     output = NO_OUTPUT if choices.output is None else choices.output.name
     tokens = [
         Token(METHOD, "eye-slash", choices.method, "Method"),

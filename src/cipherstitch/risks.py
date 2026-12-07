@@ -86,7 +86,7 @@ _STRUCTURAL: dict[MethodKey, str] = {
 EXTENSION_RISK = (
     "This method comes from an extension. CipherStitch hasn't measured how detectable it is."
 )
-"""The Detection row's line for an extension's method that gives none of its own."""
+"""The detection advice line for an extension's method that gives none of its own."""
 
 
 class Fill(NamedTuple):

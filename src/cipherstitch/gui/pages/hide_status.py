@@ -30,6 +30,7 @@ class StatusKind(StrEnum):
     NEXT = "next"
     BUSY = "busy"
     WARNING = "warning"
+    ERROR = "error"
     READY = "ready"
     DONE = "done"
 

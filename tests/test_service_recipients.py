@@ -463,7 +463,7 @@ def test_a_wide_lead_meets_more_all_flat_blocks() -> None:
 def test_the_cover_rules_and_the_advice_know_the_key_exchange(
     make_image: ImageFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Standard's flat-cover refusal and the Detection row count a recipient frame."""
+    """Standard's flat-cover refusal and the detection advice count a recipient frame."""
     seen: list[KeyExchange | None] = []
 
     def flat_cover(*_args: object, key_exchange: KeyExchange | None = None, **_kwargs: Any) -> None:

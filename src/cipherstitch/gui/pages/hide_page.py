@@ -23,6 +23,8 @@ from cipherstitch.gui import theme
 from cipherstitch.gui.file_dialogs import open_file_name
 from cipherstitch.gui.pages import hide_options
 from cipherstitch.gui.pages.base import (
+    STEP_BODY_SPACING,
+    STEP_SPACING,
     OperationPage,
     error_message,
     show_in_folder,
@@ -75,8 +77,6 @@ TYPE_MESSAGE = "Type a message instead"
 CHOOSE_FILE = "Choose a file instead"
 NO_ENCRYPTION = "Anyone who finds it. Encryption is off in Options."
 _TEXT_MIN_HEIGHT = 90
-_STEP_SPACING = 22
-_STEP_BODY_SPACING = 8
 
 Changes = list[tuple[Param, Value]]
 
@@ -105,7 +105,7 @@ class HidePage(OperationPage):
 
     def _build_form(self) -> None:
         steps = QVBoxLayout()
-        steps.setSpacing(_STEP_SPACING)
+        steps.setSpacing(STEP_SPACING)
 
         for step in (self._payload_step(), self._carrier_step(), self._secret_step()):
             steps.addWidget(step)
@@ -128,7 +128,7 @@ class HidePage(OperationPage):
             self.payload_card,
             self.payload_chip,
             self.text,
-            spacing=_STEP_BODY_SPACING,
+            spacing=STEP_BODY_SPACING,
         )
 
     def _carrier_step(self) -> QWidget:
@@ -147,7 +147,7 @@ class HidePage(OperationPage):
         self.carrier_card.setObjectName("carrierCard")
         fit = QVBoxLayout()
         fit.setContentsMargins(12, 0, 10, 12)
-        fit.setSpacing(_STEP_BODY_SPACING)
+        fit.setSpacing(STEP_BODY_SPACING)
         fit.addWidget(self.capacity)
         fit.addWidget(self.advice)
         card = QVBoxLayout(self.carrier_card)
@@ -157,7 +157,7 @@ class HidePage(OperationPage):
         card.addLayout(fit)
 
         return column(
-            self.carrier_step, self.carrier_drop, self.carrier_card, spacing=_STEP_BODY_SPACING
+            self.carrier_step, self.carrier_drop, self.carrier_card, spacing=STEP_BODY_SPACING
         )
 
     def _secret_step(self) -> QWidget:
@@ -171,7 +171,7 @@ class HidePage(OperationPage):
             self.secret_step,
             self.password,
             self.no_encryption_warning,
-            spacing=_STEP_BODY_SPACING,
+            spacing=STEP_BODY_SPACING,
         )
 
     def _options_line(self) -> QWidget:

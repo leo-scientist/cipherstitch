@@ -15,6 +15,7 @@ from pytestqt.qtbot import QtBot
 
 from cipherstitch import keyfiles, payload
 from cipherstitch.catalog import MethodId
+from cipherstitch.errors import NoHiddenDataError
 from cipherstitch.gui.main_window import MainWindow
 from cipherstitch.gui.widgets import keyfile as keyfile_widget
 from cipherstitch.gui.widgets.choice_cards import Choice, ChoiceCards
@@ -105,6 +106,40 @@ def test_the_hide_options_show_file_names_as_written(
     control.line.all_options.click()
 
     assert control.sheet.subtitle.text() == f"{MARKUP}cover.png → {output.name}"
+    assert _rich_labels(window) == []
+
+
+def test_the_reveal_page_shows_names_and_errors_as_written(
+    window: MainWindow, tmp_path: Path
+) -> None:
+    """The file's chip, the Save to token and its popover (a folder's name), and the error
+    block with an install hint."""
+    reveal = window.reveal_page
+    control = reveal.option_control
+    folder = tmp_path / f"{MARKUP}out & co"
+    folder.mkdir()
+    reveal.set_output_dir(folder)
+    received = tmp_path / f"{MARKUP}harbour.png"
+    received.write_bytes(b"not a picture")
+    reveal.set_carrier_file(received)
+    hint = f"{MARKUP}X needs the jpeg extra"
+    reveal._on_failed(NoHiddenDataError(payload.NOT_FOUND_MESSAGE, hint))
+    token = control.line.button("save")
+
+    assert reveal.carrier_chip.title.text() == received.name
+    assert token.accessibleName() == f"Save to: {folder}"
+    assert f"{hint}." in reveal.error.hints()
+    assert _rich_labels(window) == []
+
+    window.show()
+    token.click()
+
+    assert _rich_labels(control.popover) == []
+
+    control.popover.close()
+    control.line.all_options.click()
+
+    assert reveal.output_dir.text() == str(folder)
     assert _rich_labels(window) == []
 
 

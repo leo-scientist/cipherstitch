@@ -185,7 +185,7 @@ DCT = Group(
             True,
             E,
             note="Off: the output has libjpeg's JFIF header only. Progressive scans and restart "
-            "markers are never kept, and the Detection row says so.",
+            "markers are never kept, and the advice under the capacity bar says so.",
             scopes=_JPEG_COVER,
         ),
     ),

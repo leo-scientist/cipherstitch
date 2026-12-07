@@ -213,7 +213,7 @@ def detection_risks(
 
 
 def _extension_risk(method: MethodKey) -> str:
-    """The extension's own line for the Detection row, or one that says nobody measured it."""
+    """The extension's own detection advice line, or one that says nobody measured it."""
     loaded = extension_loader.find_method(method)
 
     return risks.EXTENSION_RISK if loaded is None or loaded.risk is None else loaded.risk

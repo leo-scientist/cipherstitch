@@ -595,7 +595,7 @@ Tier 3b, rich models, P_E with 1,500 testing pairs per split.
   are about 40% larger than their covers, CipherStitch's 0.2%. zsteg flags 0.8% of the
   covers, 0.8 to 1.0% of CipherStitch's files and 0.4% of OpenStego's. Nothing else flags
   any PNG.
-- **Covers the app warns about.** At 50% the Detection row warns about 887 of 3,000 covers
+- **Covers the app warns about.** At 50% the app warns about 887 of 3,000 covers
   as too flat. Leaving them out moves P_E from 0.097 to 0.117. At 20% and below, leaving
   out the few warned covers moves P_E by 0.002 at most.
 

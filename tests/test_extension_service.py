@@ -1,5 +1,5 @@
 """What Research mode's service offers from the extensions: the lists, the carrier of a path,
-descriptions, the Detection row, failures and the checks before a reveal
+descriptions, the detection advice, failures and the checks before a reveal
 (docs/architecture.md#extensions). Standard's side is in test_extension_isolation."""
 
 import os

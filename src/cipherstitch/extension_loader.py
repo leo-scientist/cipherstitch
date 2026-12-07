@@ -40,7 +40,7 @@ class LoadedMethod:
     new_suffixes: tuple[str, ...]  # those no built-in carrier has: they join ``carrier``
     embedding: Embedding
     wire_id: int
-    risk: str | None  # the Detection row's line
+    risk: str | None  # its detection advice line
     codes_with_trellis: bool = False
 
     @property

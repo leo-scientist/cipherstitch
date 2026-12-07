@@ -18,6 +18,8 @@ from cipherstitch.gui.widgets.footer import Footer
 from cipherstitch.gui.worker import BackgroundTask, Job
 
 _BUSY_OPACITY = 0.45
+STEP_SPACING = 22  # between a page's steps and blocks, as the design has it
+STEP_BODY_SPACING = 8  # between a step's header and its body
 
 
 class _FormScroll(QScrollArea):

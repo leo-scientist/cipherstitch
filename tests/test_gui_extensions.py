@@ -228,9 +228,9 @@ def test_standard_mode_drops_a_file_only_an_extension_takes(
 
     window.research_switch.click()  # the reason Standard gave goes with it
 
-    assert reveal.carrier_chip.title.text() == "No file selected"
+    assert reveal.carrier_drop.isVisibleTo(reveal)
     assert hide.footer.status_text.text() == "Choose what to hide"
-    assert reveal.footer.status_text.text() == ""
+    assert reveal.footer.status_text.text() == "Choose the file to reveal"
 
 
 def test_a_file_gone_before_a_mode_switch_is_reported(window: MainWindow, tmp_path: Path) -> None:
@@ -564,7 +564,7 @@ def test_a_standard_window_never_loads_the_extensions(
     secret = tmp_path / "note.txt"
     secret.write_bytes(SECRET)
     hide.carrier_drop.click()
-    reveal.carrier_chip.change_requested.emit()
+    reveal.carrier_drop.click()
 
     assert "*.png" in dialogs[0]
     assert drag_enter(window, secret).startswith("PNG")
@@ -573,15 +573,17 @@ def test_a_standard_window_never_loads_the_extensions(
     hide.set_payload_file(secret)
     hide.password.line_edit.setText(STRONG)
     hide.password.repeat_edit.setText(STRONG)
-    control = hide.option_control
     window.show()
 
-    for token in control.line.tokens():  # every option's popover, then the sheet
-        control.line.button(token.id).click()
-        control.close_popover()
+    for page in (hide, reveal):  # every option's popover, then the sheet
+        control = page.option_control
 
-    control.line.all_options.click()
-    control.sheet.done.click()
+        for token in control.line.tokens():
+            control.line.button(token.id).click()
+            control.close_popover()
+
+        control.line.all_options.click()
+        control.sheet.done.click()
 
     assert hide.options().method == MethodId.LSB
 
@@ -592,6 +594,8 @@ def test_a_standard_window_never_loads_the_extensions(
     assert drag_enter(window, secret) == WRITTEN
 
     reveal.set_carrier_file(tmp_path / "embedded.png")
+    reveal.footer.primary.click()  # nothing found without the password: the hints
+    qtbot.waitUntil(lambda: reveal.error.isVisibleTo(reveal))
     reveal.password.setText(STRONG)
     reveal.footer.primary.click()
     qtbot.waitUntil(lambda: reveal.result_card.isVisibleTo(reveal))

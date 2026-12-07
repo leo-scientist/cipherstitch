@@ -160,10 +160,12 @@ class MainWindow(QMainWindow):
 
         self.mode.set_value(_REVEAL)
         self.research_switch.setChecked(True)
-        self.reveal_page.parameters.load_file(path)
+        self.reveal_page.load_profile(path)
 
     def _switch_mode(self, mode: str) -> None:
-        self.hide_page.close_options()
+        for page in self._form_pages():
+            page.close_options()
+
         self.pages.setCurrentWidget(self.hide_page if mode == _HIDE else self.reveal_page)
         self._show_banner()
 
@@ -186,11 +188,11 @@ class MainWindow(QMainWindow):
         return self.hide_page, self.reveal_page
 
     def _option_controls(self) -> tuple[OptionsControl, ...]:
-        return (self.hide_page.option_control,)
+        return tuple(page.option_control for page in self._form_pages())
 
-    def _form_control(self) -> OptionsControl | None:
+    def _form_control(self) -> OptionsControl:
         """The shown page's Options."""
-        return self.hide_page.option_control if self.mode.value() == _HIDE else None
+        return self._form_page().option_control
 
     def _edit_parameters(self) -> None:
         """The editor over the whole window, for what the shown page's choices read. Each
@@ -202,10 +204,10 @@ class MainWindow(QMainWindow):
         opener: QWidget = page.parameters.edit
         over: OptionsControl | None = None
 
-        if control is not None and control.sheet.isVisible():
+        if control.sheet.isVisible():
             over = control
             control.sheet.setEnabled(False)  # out of the Tab chain under the editor
-        elif control is not None and (token := control.close_popover()) is not None:
+        elif (token := control.close_popover()) is not None:
             opener = control.line.button(token)
 
         self._editor_return = (over, opener)

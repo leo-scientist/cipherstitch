@@ -72,7 +72,7 @@ the same way under keys from a key exchange:
 ## Staying inconspicuous
 
 Some choices make a payload much easier to detect. CipherStitch names each one. The app
-lists them in a *Detection* row on the Hide page, and `ciphst hide` prints each as a
+lists them under the capacity bar on the Hide page, and `ciphst hide` prints each as a
 `warning: …` line before it asks for the password.
 [Standard mode](user-guide.md#standard-and-research-mode), the default, applies these
 rules for you. It refuses everything below except one: it lets DCT rewrite progressive
@@ -91,9 +91,8 @@ rule out, and warns about the rest.
   45% of the time ([round 3](../benchmarks/detectability/results/round-3/protocol.md)).
   Smaller covers were easier to detect than the law predicts, so a cover smaller than
   512 × 512 is advised the same share as one of that size. Audio LSB borrows image LSB's
-  rate, which nothing measured. The Detection row and `ciphst capacity` give the advised
-  size in bytes for the carrier, and the app's capacity bar marks it and turns lighter past
-  it.
+  rate, which nothing measured. `ciphst capacity` and the app's capacity bar give the
+  advised size for the carrier, and the bar marks it and turns lighter past it.
 - **Image LSB on a JPEG or WebP cover.** Pixels decoded from a lossy format keep the
   traces of its compression, and LSB changes break them. Use DCT coefficients on the
   JPEG, or a cover that was never lossy-compressed.
@@ -102,7 +101,7 @@ rule out, and warns about the rest.
 - **Flat colour or digital silence** (image and audio LSB): runs of 16 or more equal
   values, as in blown-out sky, screenshots, graphics or silent passages. A ±1 change
   stands out where nothing else varies, so LSB changes other values instead wherever it
-  can. With a large payload or a nearly flat cover it cannot always, and the Detection row
+  can. With a large payload or a nearly flat cover it cannot always, and the app's advice
   says so. Use a smaller payload, a noisier cover, or
   DCT on a JPEG, which leaves flat areas untouched. Finding these runs decodes the whole
   carrier, once per version of the file.
@@ -267,8 +266,8 @@ CipherStitch keeps no record of its use. The command line, the Python API and th
 only the files you ask for: the carrier with its payload, a revealed file or an exported
 profile.
 
-- **No settings.** The app starts in Standard mode every time. Research mode's parameters
-  and the profiles used lately last until it quits.
+- **No settings.** The app starts in Standard mode every time. The options, Research
+  mode's parameters and the profiles used lately last until it quits.
 - **No keys.** Private and public keys are files you keep, like keyfiles. CipherStitch
   keeps no list of keys or contacts.
 - **No folder history.** Qt's file dialogs record the folder they last showed, and their

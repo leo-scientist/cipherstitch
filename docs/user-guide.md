@@ -253,87 +253,129 @@ Read the fingerprint to anyone who sends you files, in person or by phone, so th
 
 ## Desktop app
 
-Start it with `ciphst-gui` (needs the `gui` extra).
+Start it with `ciphst-gui` (needs the `gui` extra). Each page asks a few numbered
+questions, and each number turns into a check once it is answered. Everything else sits on
+one [Options](#options) line under them. The footer always says what to do next, or why the
+action can't run yet.
 
 **Hide**
 
-1. **Carrier:** choose the carrier type, then the file. A camera RAW, or a PNG or TIFF
-   for *DCT coefficients*, is first compressed to JPEG to measure its capacity. On a large
-   picture that takes a few seconds in the background. The footer says so meanwhile, and
-   **Hide payload** waits for it.
-2. **Method:** the picker shows each method's tier, pros, cons and capacity. If the
-   method shown cannot use the chosen file, the first one that can takes its place, so a
-   camera RAW gets *DCT coefficients*.
-3. **Payload:** a file, or text typed in place (hidden as `message.txt`). The capacity
-   meter shows how much room the payload takes, overhead included.
-4. **Encryption** and **Password:** the strength meter is a rough guide. Repeat the
-   password to confirm it. The dice button in the password field suggests a passphrase of
-   six random words and shows it. Write it down or keep it in a password manager: it can't
-   be recovered.
-   **Keyfile:** optional. Click it to choose a file, or make a new one with the plus button.
-   Revealing then needs the same file (see [Keyfiles](security.md#keyfiles)).
-5. **Save to:** by default the cover's own name in your Pictures, Music or Documents
-   folder, with `-2`, `-3` and so on when that name is taken. The format next to it is the
-   cover's own when the method can write it. Image LSB and LSB replacement can also write
-   PNG, BMP or TIFF, so they offer that choice. The other methods write one format only,
-   which is shown but cannot be changed. A file name typed in the save dialog with another
-   extension, or none, gets the format's own.
+1. **What to hide:** drop a file on the card, or click it to choose one. The file's name is
+   hidden too. *Type a message instead* switches to a text box, hidden as `message.txt`,
+   and *Choose a file instead* switches back. The button on the file's chip drops it.
+2. **Hide it in:** the carrier, the file you will share. The kinds the mode takes are listed
+   at the right: photo or audio in Standard mode, also PDF, DOCX and text in Research mode.
+   The file decides its kind, and its chip names it first, as in *Photo · 2400 × 1600 ·
+   PNG*. A camera RAW, or a PNG or TIFF for *DCT coefficients*, is first compressed to JPEG
+   to measure its capacity. On a large picture that takes a few seconds in the background.
+   The footer says so meanwhile, and **Hide** waits for it.
+3. **Who can open it:** type the password twice, side by side. The dice button in the first
+   field suggests a passphrase of six random words and shows it. Write it down or keep it in
+   a password manager, because it can't be recovered. The label under both fields says
+   whether they match, what the mode needs, then the strength and the key derivation. The
+   strength is a rough guide. With *No encryption* (Research mode only) the step says that
+   anyone who finds the payload can open it.
 
-In the Method and Encryption pickers, options that cannot work with the chosen carrier
-file or the other choices are greyed out and cannot be picked. Hover over one to see why.
+Under the carrier, the capacity bar shows how much room the payload takes, overhead
+included. In Standard mode it reads like *24.6 KiB of 31.5 KiB safe size*: the safe size is
+the size advised for the carrier, which the bar marks and hatches past. In Research mode the
+limit is the whole capacity. Lines under the bar say when a choice makes the payload easier
+to detect. That happens, for example, with a payload larger than the advised size, with LSB
+on a JPEG cover or on one so flat that some changes may land in flat colour, or with a
+document method that anyone can see by inspecting the file. In Standard mode a payload over
+the advised size can't be hidden, and the line says how much fits. The other lines are only
+advice, and hiding still works (see [Staying inconspicuous](security.md#staying-inconspicuous)).
 
-A **Detection** row appears under the payload when a choice makes the payload easier to
-detect. That happens, for example, with a payload larger than the size advised for the
-carrier (the capacity bar marks that size and turns lighter past it), with LSB on a JPEG
-cover or on one so flat that some changes may land in flat colour, or with a document
-method that anyone can see by inspecting the file. The row is only advice, and hiding
-still works (see [Staying inconspicuous](security.md#staying-inconspicuous)).
-
-The **Hide payload** button stays disabled, with a note in the footer, while the options
-cannot work: an extra is missing, the method cannot use the carrier, the payload is too
-large or the passwords do not match.
+The footer says what is missing, in this order: *Choose what to hide*, *Choose a file to
+hide it in*, *Too big for this carrier*, *Choose a stronger password*, *Enter the password
+twice*. It names the reason instead when the options can't work, for example a missing
+extra or a method that can't use the carrier. Then it says *Ready* and **Hide** runs. Once
+done, it says *Saved as* and the file's name, with a button that shows it in Finder (or
+opens its folder on other systems).
 
 **Reveal**
 
-1. **File:** choose a file produced by Hide.
+1. **File to reveal:** drop the file you received on the card, or click it to choose one.
 2. **Password:** leave it empty if the file was hidden without encryption.
-3. **Keyfile:** the keyfile used for hiding, if one was.
-4. **Save to:** your Downloads folder by default.
 
-Reveal tries every method and cipher the file type can hold, at Standard's values, except
-the Experimental methods. When nothing is revealed, the error is the same whatever the
-cause. A hint follows. It asks for the password if none was typed, and says that a file
-hidden in Research mode needs Research mode and the same method, encryption and
-parameters.
+In Standard mode Reveal tries every method and cipher the file type can hold, at
+Standard's values, except the Experimental methods. The footer says *Choose the file to
+reveal*, then *Ready*, and *Revealed* once the result card shows. The card shows the
+revealed file, *integrity verified* for encrypted payloads, and a button that shows it in
+Finder.
 
-The result card shows the revealed file, *integrity verified* for encrypted payloads, and
-a button that shows it in Finder (or opens its folder on other systems).
+When nothing is revealed, one block under the password says *Nothing found with this
+password.* whatever the cause, since CipherStitch can't tell a wrong password from a
+changed file or one that holds nothing. Short lines under it say what to check: the
+password if none was typed, and in Standard mode that a file hidden in Research mode needs
+Research mode and the same options. A payload found but damaged says *Hidden data is
+truncated.* instead. Any other failure, such as a file of that name already in the folder,
+shows in the footer.
+
+**Options**
+
+The line under the steps shows the value of every other option as a token, such as *LSB*,
+*AES-256-GCM*, *No keyfile* or the output's name. A token tinted in the accent colour is one
+to notice, such as *No encryption*.
+
+- Click a token for a popover with that one option and a line on what it does. A change
+  shows on the token at once. Esc, a click outside or the close button closes the popover.
+- *All options…*, at the end of the line and in every popover, opens the Options sheet over
+  the window with every option of the page. *Done* or Esc closes it.
+- A popover or the sheet closes when the page starts working, when you switch Research mode
+  and when you switch between Hide and Reveal.
+- Options last until you close the window. The app keeps nothing between launches (see
+  [What the app keeps](security.md#what-the-app-keeps)).
+
+On Hide:
+
+- **Method:** the picker shows each method's tier, pros, cons and capacity. If the method
+  shown can't use the chosen file, the first one that can takes its place, so a camera RAW
+  gets *DCT coefficients*. Before a carrier is chosen it shows the method for photos.
+- **Encryption:** the cipher. The Recommended ones are equally safe, and Reveal finds the
+  cipher by itself.
+- **Keyfile**, while encrypting: optional. Click the chip to choose a file, or make a new one
+  with the plus button. Revealing then needs the same file (see
+  [Keyfiles](security.md#keyfiles)).
+- **Research parameters**, in Research mode only (see below).
+- **Save as:** by default the cover's own name in your Pictures, Music or Documents folder,
+  with `-2`, `-3` and so on when that name is taken. CipherStitch never replaces a file. The
+  format next to it is the cover's own when the method can write it. Image LSB and LSB
+  replacement can also write PNG, BMP or TIFF, so they offer that choice. The other methods
+  write one format only, which is shown but can't be changed. A file name typed in the save
+  dialog with another extension, or none, gets the format's own.
+
+In the Method and Encryption pickers, options that can't work with the chosen carrier file
+or the other choices are greyed out and can't be picked. Hover over one to see why.
+
+On Reveal, Standard mode has *Finds the method by itself*, whose popover says so, then
+**Keyfile** (the one used for hiding, if one was) and **Save to** (your Downloads folder by
+default). Research mode replaces the first with **Method**, **Encryption** and **Research
+parameters** (see below).
 
 **Drag and drop.** Drop a file on the window and choose a zone: *Use as carrier* or *Hide
-this file*.
+this file*. On Reveal the file goes to *File to reveal*.
 
-**Research mode.** The app starts in [Standard mode](#standard-and-research-mode): the
-Carrier, Method and Encryption fields list only what it offers, the capacity bar marks
-the advised size as the limit, and Hide stays disabled until the payload and the password
-meet the rules. A note under the password says from the start that it must be very strong.
-Hovering over the note or the strength meter explains why.
+**Research mode.** The app starts in [Standard mode](#standard-and-research-mode): Method
+and Encryption list only what it offers, the capacity bar's limit is the advised size, and
+the password must be Very strong. The strength label says so once a password is typed, as
+in *Strong. Standard needs very strong*, and hovering over it explains why.
 
-The *Research mode* switch at the top right, on both pages, lists every carrier type,
-method and cipher. The password note then shows only once a password is typed. The window
-title says *CipherStitch — Research* while it is on. The app doesn't remember the switch:
-every launch starts in Standard mode (see
-[What the app keeps](security.md#what-the-app-keeps)).
-Switching it off moves the carrier, method and cipher to ones Standard mode offers, and
-switching it on keeps them.
+The *Research* switch at the top right, on both pages, lists every carrier kind, method and
+cipher. A banner under the header says that Research mode is on, and the window title says
+*CipherStitch — Research*. The app doesn't remember the switch: every launch starts in
+Standard mode. Switching it off forgets a carrier of a kind Standard mode doesn't take and
+moves the method and cipher to ones it offers. Switching it on keeps them.
 
-In Research mode, a **Parameters** row before *Save to* sums up the parameters that differ
-from Standard's for the chosen method, or says *Standard values*. When a parameter that
-changes the stored format differs, a warning says so: nothing in the file records it, so
-revealing needs the same values. *Load profile…* takes the parameters of a
-[profile](#profiles) and shows its name until you change a value. *Clear* then puts
-Standard's values back.
+In Research mode, the **Research parameters** option sums up the parameters that differ
+from Standard's for the chosen method. Its token reads *Standard parameters* or the number
+changed, tinted when a parameter that changes the stored format differs. On Hide its row
+then warns that nothing in the file records it, so revealing needs the same values. *Load
+profile…* takes the parameters of a [profile](#profiles) and shows its name until you
+change a value. *Clear* then puts Standard's values back.
 
-**Edit…** opens the parameter editor over the window:
+**Edit…** opens the parameter editor over the window, also over the Options sheet, which it
+returns to when it closes:
 
 - The groups the chosen method and encryption read are listed on the left, each with its
   number of parameters or of changes.
@@ -342,51 +384,53 @@ Standard's values back.
   *Embedder* affects hiding only. *Guidance* is a rule, not part of the file.
 - A row's reset button, or *Reset group*, puts Standard's values back. The one exception
   is the password minimum, `crypto.minpw`, which goes back to Research's Strong, a step
-  below Standard's Very strong. The menu at the top
-  offers presets: *Standard values*, *Fast STC (h = 4)* and *P-0 · no side information*,
-  and the last eight profiles you loaded or exported since the app started, each where the
-  listed groups have
-  its parameters. A preset sets only the parameters listed, so changes made for another
-  method stay.
+  below Standard's Very strong. The menu at the top offers presets: *Standard values*,
+  *Fast STC (h = 4)* and *P-0 · no side information*, and the last eight profiles you
+  loaded or exported since the app started, each where the listed groups have its
+  parameters. A preset sets only the parameters listed, so changes made for another method
+  stay.
 - *Export…* saves the listed parameters, the method and the encryption as a
   [profile](#profiles).
-- Values that cannot work together are refused with the reason, and the row shows its
-  last value again.
+- Values that can't work together are refused with the reason, and the row shows its last
+  value again.
 - *Done* or Esc closes the editor and hands the values to the page that opened it. They
   last until the app quits, also while Research mode is off, which ignores them. The app
-  does not save them.
+  doesn't save them.
 
-In Research mode, Reveal asks for what the hiding used, since files carry no settings:
-**Method** (the methods that can hide in the chosen file's type, each with its tier),
-**Encryption** and **Parameters**. The Parameters row and its editor work as on Hide, with
-values of their own, so revealing someone's file does not change what you hide with. With
-*No encryption* the password is not needed. *Load profile…* also sets the method and the
-encryption the profile names. Reveal then tries only those choices, and its error hint says
-to check them.
+In Research mode, Reveal asks for what the hiding used, since files carry no settings. The
+Options sheet and the Method popover say so. **Method** lists the methods that can hide in
+the chosen file's type, each with its tier. **Encryption** and **Research parameters**
+follow, and the parameters and their editor work as on Hide, with values of their own, so
+revealing someone's file doesn't change what you hide with. With *No encryption* the
+password and the keyfile aren't needed. *Load profile…* also sets the method and the
+encryption the profile names. Reveal then tries only those choices, and when it finds
+nothing it says to check them.
 
 Opening a profile with the app (`ciphst-gui fast.csprofile`) shows Reveal in Research mode
-with the profile loaded.
+with the profile loaded. A profile that can't be used opens the Options sheet, where the
+Research parameters row says why.
 
 **Extensions.** Research mode also lists the methods and ciphers of the
 [extensions](extensions.md), after the built-in ones and tagged *Experimental*. They are in
 the Method and Encryption pickers, whose detail ends with *From the extension* and the
-extension's name, and in Reveal's Method and Encryption lists. An extension's method may
+extension's name, and in Reveal's Method and Encryption options. An extension's method may
 have parameters of its own, which the parameter editor shows with the built-in ones that
 apply to it. An extension's cost functions follow the built-in ones in the *Cost function*
 choices of the *LSB image* and *DCT* groups. A file whose suffix only an extension takes
 can be chosen or dropped as a carrier, and the file dialogs and the drop zone list that
 suffix. Standard mode drops such a file when you switch to it.
 
-The app loads the extensions the first time you turn Research mode on. A slow extension holds the window for that long, and a changed one needs a
-restart. Each extension that couldn't load gets a line under the Research mode note on
-both pages, for example *Extension x couldn't load: ModuleNotFoundError: No module named
-'scipy'*. Every problem and the traceback go once to stderr, the terminal you started the
-app from. When an extension's code fails while hiding or revealing, the footer shows *The
-extension x failed: …* and the traceback goes to stderr too.
+The app loads the extensions the first time you turn Research mode on. A slow extension
+holds the window for that long, and a changed one needs a restart. Each extension that
+couldn't load gets a line under the Research banner on both pages, for example *Extension x
+couldn't load: ModuleNotFoundError: No module named 'scipy'*. Every problem and the
+traceback go once to stderr, the terminal you started the app from. When an extension's
+code fails while hiding or revealing, the footer shows *The extension x failed: …* and the
+traceback goes to stderr too.
 
 **No traces.** The app saves no settings and no history. It starts in Standard mode every
-time, and it forgets the parameters and the profiles used lately when it quits. Its file
-dialogs leave the folder history Qt keeps as it was. [What the app
+time, and it forgets the options, the parameters and the profiles used lately when it
+quits. Its file dialogs leave the folder history Qt keeps as it was. [What the app
 keeps](security.md#what-the-app-keeps) has the details and what the operating system may
 still record.
 
@@ -417,7 +461,7 @@ find a payload, only less often.
     payload of the advised size could change some of its digital silence.
   - DCT accepts every JPEG it can read, because it leaves flat areas untouched. It also
     accepts a RAW, PNG or TIFF that it compresses itself, except a JPEG-compressed TIFF.
-- **No more than the advised size,** the one the Detection row gives for the carrier (see
+- **No more than the advised size,** the one the app's capacity bar marks for the carrier (see
   [Staying inconspicuous](security.md#staying-inconspicuous)).
 - **A very strong password:** "Very strong" on the app's strength meter, which
   [estimates](security.md#choosing-a-password) at least 10¹⁰ guesses. Anyone who has the

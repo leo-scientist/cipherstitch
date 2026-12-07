@@ -1,5 +1,6 @@
-"""Notes stacked top to bottom, each with an icon: the Hide page's detection risks, the
-Reveal page's error and its hint."""
+"""Notes stacked top to bottom, each with an icon: the Hide page's advice under the capacity
+bar, the Reveal page's warning under its result card, the Parameters row's and the parameter
+editor's notices and warnings, and the extensions that couldn't load."""
 
 from collections.abc import Sequence
 

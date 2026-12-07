@@ -184,7 +184,7 @@ The payload is stored in the two lowest bits of the red, green and blue channels
 ### Sequential LSB replacement (Experimental)
 
 The textbook method, kept in Research mode as a baseline for detector tests: it is what
-Weighted Stego, Sample Pairs and chi-square were built to catch, and the Detection row says
+Weighted Stego, Sample Pairs and chi-square were built to catch, and the app's advice says
 so.
 
 - The stream's bits overwrite the lowest bit of each colour value, red, green and blue of

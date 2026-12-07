@@ -327,11 +327,15 @@ Every error derives from `CipherStitchError`:
   stylesheet `resources/cipherstitch.qss`, the app icon and the Phosphor icons.
 - `MainWindow` switches between the Hide and Reveal pages and shows the drag-and-drop
   overlay. It raises its minimum height to the form's on every layout request, so rows
-  are never squeezed. It also holds the *Research mode* switch (on both pages), off at
-  every launch, which calls each page's `set_research`. The Hide page offers only the
-  mode's carriers, methods and ciphers (`service.mode_*`), and in
-  Research mode shows the Parameters row (`widgets/parameters.py`) for `registry.groups_for`
-  the chosen method. In Research mode the Reveal page asks for the method
+  are never squeezed. It also holds the *Research* switch and its banner (on both pages),
+  off at every launch, which calls each page's `set_research`. Each page shows numbered
+  steps, then an Options line (`pages/options_control.py` over `widgets/options.py`): a
+  token per option, a popover that borrows that option's row, and an Options sheet over the
+  window that is every row's home. The footers' statuses and the Reveal page's error block
+  come from pure functions (`pages/hide_status.py`, `pages/reveal_status.py`). The Hide page
+  offers only the mode's carriers, methods and ciphers (`service.mode_*`), and in Research
+  mode adds the Parameters row (`widgets/parameters.py`) for `registry.groups_for` the
+  chosen method. In Research mode the Reveal page asks for the method
   (`service.reveal_methods`), the cipher and the parameters, which make its
   `service.ResearchReveal`. Each page's *Edit…* opens
   `widgets/parameter_editor.ParameterEditor` on the page's `parameter_scope()`, a sheet
@@ -358,7 +362,7 @@ Every error derives from `CipherStitchError`:
   file dialogs and the drop overlay take `service.carrier_suffixes` on Hide and
   `service.reveal_suffixes` on Reveal, all by mode. `main_window.failure_lines` gives one
   line per load failure (`service.extension_failures`, `Failure.brief`) for a `WarningList`
-  under the Research note, and prints every problem and the traceback on stderr once per
+  under the Research banner, and prints every problem and the traceback on stderr once per
   process. `pages.base.print_cause` prints an `ExtensionError`'s cause on stderr when an
   operation fails or a carrier can't be described. The extensions load on the UI thread,
   the first time Research mode is on.
@@ -529,7 +533,7 @@ of memory or crashes the interpreter.
   failure. An `ExtensionError` prints `error: …` and then its cause's traceback, for the
   extension's author.
 - The app lists the entries in Research mode only, and shows a line for each failure under
-  the Research note ([Desktop app](#desktop-app)).
+  the Research banner ([Desktop app](#desktop-app)).
 - Profiles name an extension's entries and parameters like any other. An id nobody knows is
   refused as one "this CipherStitch doesn't know (an extension that isn't installed?)".
   `ciphst extensions` lists each extension's parameter keys and cost functions.

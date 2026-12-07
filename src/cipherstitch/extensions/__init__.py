@@ -84,7 +84,7 @@ __all__ = [
 class MethodSpec:
     """An embedding method. ``wire_id`` (128–254) is in every file it writes: never change it.
     ``inputs`` are the suffixes it hides in, ``outputs`` those it writes (``None``: the
-    carrier's own). ``risk`` is the Detection row's line. ``codes_with_trellis``: its channel
+    carrier's own). ``risk`` is its detection advice line. ``codes_with_trellis``: its channel
     is a ``TrellisChannel`` on ``tuning.coding``, so the STC parameters apply to it."""
 
     id: str

@@ -41,15 +41,20 @@ from cipherstitch.gui.main_window import (
     WINDOW_WIDTH,
     MainWindow,
 )
-from cipherstitch.gui.pages import base, reveal_page
+from cipherstitch.gui.pages import base
 from cipherstitch.gui.pages.hide_page import HidePage
+from cipherstitch.gui.pages.reveal_options import NO_SETTINGS_NOTE
 from cipherstitch.gui.pages.reveal_page import (
-    ENCRYPTED_HINT,
-    NO_SETTINGS_NOTE,
-    RESEARCH_HINT,
-    STANDARD_HINT,
+    STANDARD_PLACEHOLDER,
     UNENCRYPTED_WARNING,
     RevealPage,
+)
+from cipherstitch.gui.pages.reveal_status import (
+    CANT_TELL,
+    ENCRYPTED_HINT,
+    NOTHING_FOUND,
+    RESEARCH_HINT,
+    STANDARD_HINT,
 )
 from cipherstitch.gui.widgets import keyfile as keyfile_widget
 from cipherstitch.gui.widgets.capacity import CapacityMeter
@@ -181,13 +186,13 @@ def test_hide_then_reveal_encrypted(
     reveal.password.setText("wrong")
     reveal.footer.primary.click()
     qtbot.waitUntil(lambda: reveal.error.isVisibleTo(reveal))
-    assert reveal.error.messages() == (f"{payload.NOT_FOUND_MESSAGE}.",)
-    assert reveal.hint.messages() == (RESEARCH_HINT,)
+    assert reveal.error.title.text() == NOTHING_FOUND
+    assert reveal.error.hints() == (CANT_TELL, RESEARCH_HINT)
     assert reveal.password.property("error") is True
 
     reveal.password.setText(STRONG)
     assert not reveal.error.isVisibleTo(reveal)
-    assert not reveal.hint.isVisibleTo(reveal)
+    assert not reveal.password.property("error")
     reveal.footer.primary.click()
     qtbot.waitUntil(lambda: reveal.result_card.isVisibleTo(reveal))
     assert "integrity verified" in reveal.result_card.details.text()
@@ -659,9 +664,9 @@ def test_reveal_without_password_on_clean_image(
     reveal.set_carrier_file(make_image())
     reveal.footer.primary.click()
     qtbot.waitUntil(lambda: reveal.error.isVisibleTo(reveal))
-    assert reveal.error.messages() == (f"{payload.NOT_FOUND_MESSAGE}.",)
-    assert reveal.password_hint.messages() == (ENCRYPTED_HINT,)  # Standard always encrypts
-    assert reveal.hint.messages() == (STANDARD_HINT,)
+    assert reveal.error.title.text() == NOTHING_FOUND
+    # Standard always encrypts: the password may be what was missing
+    assert reveal.error.hints() == (CANT_TELL, ENCRYPTED_HINT, STANDARD_HINT)
 
 
 @pytest.mark.parametrize(
@@ -1606,8 +1611,8 @@ def test_icon_only_buttons_say_what_they_do(window: MainWindow) -> None:
     suggest = window.hide_page.password.suggest_action
 
     # Both folders, the Hide keyfile's new and clear, the Reveal's clear, the payload's remove
-    # and the option popover's close.
-    assert len(buttons) == 7
+    # and both pages' option popovers' close.
+    assert len(buttons) == 8
     assert all(b.toolTip() and b.accessibleName() == b.toolTip() for b in buttons)
     assert suggest.text() == suggest.toolTip() == "Suggest a passphrase"
 
@@ -1708,7 +1713,7 @@ def test_a_keyfile_hides_and_reveals(
     reveal.footer.primary.click()
     qtbot.waitUntil(lambda: reveal.error.isVisibleTo(reveal))
 
-    assert reveal.error.messages() == (f"{payload.NOT_FOUND_MESSAGE}.",)
+    assert reveal.error.title.text() == NOTHING_FOUND
 
     _choose_keyfile(monkeypatch, reveal.keyfile, key)
 
@@ -1793,34 +1798,13 @@ def test_failed_reveal_shows_the_install_hint_of_the_error(window: MainWindow) -
     reveal = window.reveal_page
     reveal._on_failed(NoHiddenDataError(payload.NOT_FOUND_MESSAGE, "Install the extra"))
 
-    assert reveal.error.messages() == (f"{payload.NOT_FOUND_MESSAGE}. Install the extra.",)
-    assert reveal.password_hint.messages() == (ENCRYPTED_HINT,)
-    assert reveal.hint.messages() == (STANDARD_HINT,)
+    assert reveal.error.title.text() == NOTHING_FOUND
+    assert reveal.error.hints() == (CANT_TELL, "Install the extra.", ENCRYPTED_HINT, STANDARD_HINT)
 
     reveal._on_failed(NoHiddenDataError("Hidden data is truncated"))  # found, but damaged
 
-    assert reveal.error.messages() == ("Hidden data is truncated.",)
-    assert not reveal.password_hint.messages()
-    assert not reveal.hint.messages()
-
-
-@pytest.mark.parametrize(
-    ("password", "cipher", "hints"),
-    [
-        (None, None, ((ENCRYPTED_HINT,), (STANDARD_HINT,))),
-        (STRONG, None, ((), (STANDARD_HINT,))),
-        (None, catalog.DEFAULT_CIPHER, ((ENCRYPTED_HINT,), (RESEARCH_HINT,))),
-        (None, CipherId.NONE, ((), (RESEARCH_HINT,))),  # a plain frame takes none
-        (STRONG, catalog.DEFAULT_CIPHER, ((), (RESEARCH_HINT,))),
-    ],
-    ids=["standard", "standard-password", "research", "research-plain", "research-password"],
-)
-def test_a_failed_reveal_hints_at_what_it_lacked(
-    password: str | None, cipher: CipherId | None, hints: tuple[tuple[str, ...], ...]
-) -> None:
-    research = None if cipher is None else service.ResearchReveal(MethodId.LSB, cipher)
-
-    assert reveal_page._hints(password, research) == hints
+    assert reveal.error.title.text() == "Hidden data is truncated."
+    assert reveal.error.hints() == ()
 
 
 def _choices(combo: QComboBox) -> list[str]:
@@ -1832,16 +1816,25 @@ def test_reveal_asks_for_the_method_encryption_and_parameters_in_research(
 ) -> None:
     reveal = window.reveal_page
     window.mode.set_value("reveal")
-    fields = (reveal.method, reveal.cipher, reveal.parameters, reveal.no_settings_note)
+    control = reveal.option_control
+    rows = ("method", "cipher", "params", "no-settings")
 
-    assert not any(field.isVisibleTo(reveal) for field in fields)
-    assert reveal.password.placeholderText() == "Leave empty if it was hidden without encryption"
+    assert [token.id for token in control.line.tokens()] == ["auto", "keyfile", "save"]
+    assert not any(control.sheet.is_row_visible(row) for row in rows)
+    assert reveal.password.placeholderText() == STANDARD_PLACEHOLDER
 
     window.research_switch.click()
 
-    assert all(field.isVisibleTo(reveal) for field in fields)
+    assert [token.id for token in control.line.tokens()] == [
+        "method",
+        "cipher",
+        "params",
+        "keyfile",
+        "save",
+    ]
+    assert all(control.sheet.is_row_visible(row) for row in rows)
     assert reveal.password.placeholderText() == "The password used for hiding"
-    assert reveal.no_settings_note.messages() == (NO_SETTINGS_NOTE,)
+    assert reveal.no_settings_note.text() == NO_SETTINGS_NOTE
     assert reveal.cipher.currentText() == "AES-256-GCM · Recommended"
     assert reveal.method.count() == len(service.reveal_methods())
 
@@ -1885,7 +1878,7 @@ def test_research_reveal_needs_the_settings_the_hiding_used(
     reveal.footer.primary.click()  # each page keeps its own values: Reveal's are Standard's
     qtbot.waitUntil(lambda: reveal.error.isVisibleTo(reveal))
 
-    assert reveal.hint.messages() == (RESEARCH_HINT,)
+    assert reveal.error.hints()[-1] == RESEARCH_HINT
 
     window.show()
     reveal.parameters.edit.click()
@@ -1913,7 +1906,7 @@ def test_research_reveal_needs_the_settings_the_hiding_used(
     reveal.footer.primary.click()
     qtbot.waitUntil(lambda: reveal.error.isVisibleTo(reveal))
 
-    assert reveal.hint.messages() == (STANDARD_HINT,)
+    assert reveal.error.hints()[-1] == STANDARD_HINT
 
 
 def test_research_mode_is_off_at_every_launch(window: MainWindow, qtbot: QtBot) -> None:

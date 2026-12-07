@@ -51,13 +51,14 @@ uv run ciphst hide poem.txt key.txt -o poem-2.txt --research --method line-space
 uv run ciphst reveal poem-2.txt -d out --research --method line-spaces --cipher none
 ```
 
-In the app (`uv run ciphst-gui`), switch *Research mode* on and choose *Text* as the
-carrier type. *Line-end spaces* comes last in the Method picker, tagged *Experimental*, and
-its detail ends with *From the extension line_spaces*. Its Parameters row's *Edit…* shows
-the method's one parameter, the mark at the end of a line, a space or a tab. To reveal the
-file hidden above, choose it on the Reveal page, then *Line-end spaces* as the method and
-*No encryption*. The app loads the extensions the first time Research mode is on, so start
-it again after you change one.
+In the app (`uv run ciphst-gui`), switch *Research* on and choose a `.txt` file to hide it
+in. *Line-end spaces* comes last in the Method picker (the Method token on the Options
+line), tagged *Experimental*, and its detail ends with *From the extension line_spaces*. In
+the Options sheet, the Parameters row's *Edit…* shows the method's one parameter, the mark
+at the end of a line, a space or a tab. To reveal the file hidden above, choose it on the
+Reveal page, then *Line-end spaces* as the method and *No encryption* in its Options. The
+app loads the extensions the first time Research mode is on, so start it again after you
+change one.
 
 The cipher works the same way. Copy `examples/extensions/ocb_cipher.py` in, then hide with
 `--research --cipher aes-256-ocb3`, or choose *AES-256-OCB3* in the app. The cost function
@@ -276,10 +277,11 @@ Without the module, the entry still loads and shows as unavailable, with the hin
 letters, digits and underscores. Give `package="..."` when the pip package's name isn't
 the module's. An import at the top of the module would fail the whole extension instead.
 
-### The Detection row
+### Detection advice
 
 `risk` is what a detector or a curious person would notice, in one sentence. `ciphst hide`
-prints it as a `warning:` line. Without it the line reads "This method comes from an
+prints it as a `warning:` line, and the app shows it under the capacity bar. Without it the
+line reads "This method comes from an
 extension. CipherStitch hasn't measured how detectable it is."
 
 ## Writing a cipher
@@ -486,7 +488,7 @@ EXTENSION = Extension(
   10¹⁰, infinity included, become that cost, and such a value changes only where nothing
   else can.
 - **Flat colour.** While `limg.wet` is on, as it is by default, flat colour stays wet
-  whatever your costs. With it off, the Detection row warns about flat colour for your cost
+  whatever your costs. With it off, the app warns about flat colour for your cost
   function, as for every built-in one but HILL.
 - **Ids and labels.** An id follows the rule of method ids, and can't be a built-in option
   of its parameter: `hill`, `uniform`, `wow`, `s-uniward` and `mipod` for `limg.cost`,
@@ -565,7 +567,7 @@ reveal it in a test that never regenerates it, as
 `ciphst extensions` prints each failure with every problem found and, for an exception,
 its traceback, and exits with status 1. A Research hide or reveal prints one
 `warning: extension x couldn't load: …` line for each. In Research mode the app shows
-`Extension x couldn't load: …` under the Research mode note, and prints every problem and
+`Extension x couldn't load: …` under the Research banner, and prints every problem and
 the traceback on stderr once.
 
 | Message                                                     | What to do                                                      |

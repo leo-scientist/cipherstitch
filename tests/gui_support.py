@@ -38,8 +38,8 @@ def new_window(qtbot: QtBot, directory: Path) -> MainWindow:
     qtbot.addWidget(window)
     window.hide_page._destination.custom = directory / "embedded.png"
     window.hide_page._destination.set_path(directory / "embedded.png")
-    window.reveal_page._output_dir = directory / "out"
     (directory / "out").mkdir(exist_ok=True)
+    window.reveal_page.set_output_dir(directory / "out")
 
     return window
 

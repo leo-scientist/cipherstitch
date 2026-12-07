@@ -1,6 +1,6 @@
 """Standard mode, the default: only the Recommended carriers, methods and ciphers, covers that
 hiding changes by the hidden bits alone (or, for DCT, compresses once), no larger payload than
-the Detection row advises (``Estimate.limit``) and a very strong password
+the advised size (``Estimate.limit``) and a very strong password
 (docs/user-guide.md#standard-and-research-mode). Research mode lifts the rest but keeps the
 image and audio cover rules and a password minimum (strong) as settings the user may relax
 (``limg.lossy``, ``laud.depth``, ``crypto.minpw``). The service enforces these rules; the app
