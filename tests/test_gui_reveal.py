@@ -32,6 +32,7 @@ from cipherstitch.gui.pages.reveal_status import (
     CANT_TELL,
     CANT_TELL_PLAIN,
     ENCRYPTED_HINT,
+    KEY_HINT,
     NOTHING_FOUND,
     NOTHING_FOUND_PLAIN,
     RESEARCH_HINT,
@@ -138,7 +139,7 @@ def test_nothing_found_shows_one_error_block_with_the_hints(
     qtbot.waitUntil(lambda: reveal.error.isVisibleTo(reveal))
 
     assert reveal.error.title.text() == NOTHING_FOUND
-    assert reveal.error.hints() == (CANT_TELL, ENCRYPTED_HINT, STANDARD_HINT)
+    assert reveal.error.hints() == (CANT_TELL, ENCRYPTED_HINT, KEY_HINT, STANDARD_HINT)
     assert reveal.password.property("error") is True
     assert reveal.footer.status_text.text() == "Ready"  # the block says it all
 
@@ -169,7 +170,7 @@ def test_a_research_reveal_names_what_to_check(
     reveal._on_failed(NOT_FOUND)
 
     assert reveal.error.title.text() == NOTHING_FOUND
-    assert reveal.error.hints() == (CANT_TELL, ENCRYPTED_HINT, RESEARCH_HINT)
+    assert reveal.error.hints() == (CANT_TELL, ENCRYPTED_HINT, KEY_HINT, RESEARCH_HINT)
 
     reveal.cipher.setCurrentIndex(reveal._ciphers.index(CipherId.NONE))
     reveal.cipher.activated.emit(reveal.cipher.currentIndex())

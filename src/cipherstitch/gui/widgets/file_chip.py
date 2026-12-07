@@ -6,7 +6,13 @@ from PySide6.QtGui import QKeyEvent, QMouseEvent
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from cipherstitch.gui import theme
-from cipherstitch.gui.widgets.common import icon_button, icon_label, plain_label, set_icon
+from cipherstitch.gui.widgets.common import (
+    ElidedLabel,
+    icon_button,
+    icon_label,
+    plain_label,
+    set_icon,
+)
 
 _LARGE_ICON = 22
 _SMALL_ICON = 18
@@ -17,7 +23,8 @@ _ACTIVATE_KEYS = (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter)
 class FileChip(QFrame):
     """Two-line chip with "Change…" (``change_requested``), or with a remove button that says
     ``remove_text`` (``remove_requested``), or a compact one-line chip that is itself
-    clickable."""
+    clickable. ``elides_meta`` cuts a two-line chip's meta line where it doesn't fit, for one
+    that names a folder, rather than widen the form."""
 
     change_requested = Signal()
     remove_requested = Signal()
@@ -27,6 +34,7 @@ class FileChip(QFrame):
         *,
         compact: bool = False,
         remove_text: str | None = None,
+        elides_meta: bool = False,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -35,7 +43,8 @@ class FileChip(QFrame):
         self._icon_size = _SMALL_ICON if compact else _LARGE_ICON
         self.icon = icon_label("file", theme.ACCENT, self._icon_size)
         self.title = plain_label()  # a file name
-        self.meta = plain_label(role="muted")  # its description, or why it can't be read
+        # Its description, or why it can't be read
+        self.meta = ElidedLabel("muted") if elides_meta else plain_label(role="muted")
         self.button: QPushButton | None = None
 
         row = QHBoxLayout(self)

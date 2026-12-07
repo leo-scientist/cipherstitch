@@ -17,6 +17,7 @@ from cipherstitch import keyfiles, payload, service
 from cipherstitch.catalog import MethodId
 from cipherstitch.errors import NoHiddenDataError
 from cipherstitch.gui.main_window import MainWindow
+from cipherstitch.gui.pages.reveal_status import unlock_failure
 from cipherstitch.gui.widgets import keyfile as keyfile_widget
 from cipherstitch.gui.widgets.choice_cards import Choice, ChoiceCards
 from cipherstitch.gui.widgets.common import plain_tooltip
@@ -216,6 +217,39 @@ def test_public_key_file_names_and_problems_show_as_written(
     hide.set_public_key_file(note)
 
     assert hide.recipient.problem.messages() == (f"{note.name} isn't a CipherStitch public key.",)
+    assert _rich_labels(window) == []
+
+
+def test_private_key_file_names_and_problems_show_as_written(
+    window: MainWindow, tmp_path: Path
+) -> None:
+    """The locked and unlocked chips name the key file, and so do a refused file's reason and
+    the error block of a key that didn't unlock."""
+    reveal = window.reveal_page
+    field = reveal.private_key
+    reveal.unlock.button("key").click()
+    path = tmp_path / f"{MARKUP}kit.cskey"
+    key = service.new_private_key(path, "Correct-Horse-42!")
+    field.set_file(path)
+
+    assert field.locked_chip.meta.text().startswith(f"{path.name} · ")
+    assert _rich_labels(window) == []
+
+    field.set_unlocked(key)
+
+    assert field.unlocked_chip.source.text() == f"· {path.name} · unlocked"
+    assert _rich_labels(window) == []
+
+    photo = tmp_path / f"{MARKUP}photo.cskey"
+    photo.write_bytes(b"not a key")
+    field.set_file(photo)
+
+    assert field.problem.messages() == (f"{photo.name} isn't a CipherStitch private key.",)
+    assert _rich_labels(window) == []
+
+    reveal._show_failure(unlock_failure(path.name))
+
+    assert reveal.error.title.text().startswith(f"Couldn't unlock {path.name}.")
     assert _rich_labels(window) == []
 
 

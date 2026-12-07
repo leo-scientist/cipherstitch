@@ -12,6 +12,7 @@ from cipherstitch import service
 from cipherstitch.errors import CipherStitchError, DamagedPublicKeyError, InvalidPublicKeyError
 from cipherstitch.gui import theme
 from cipherstitch.gui.file_dialogs import open_file_name
+from cipherstitch.gui.messages import cant_read, sentence
 from cipherstitch.gui.widgets.common import ElidedLabel, icon_button, icon_label, label, tag
 from cipherstitch.gui.widgets.warning_list import WarningList
 
@@ -52,13 +53,21 @@ def spelled(fingerprint: str) -> str:
 
 
 class KeyChip(QFrame):
-    """A key in a chip: an icon, the title with the PQ-ready tag for a key with a
-    post-quantum part, the key's fingerprint and where it came from, and a clear button
+    """A key in a chip: an icon (their public key's identification card, or an unlocked
+    private key's open lock), the title with the PQ-ready tag for a key with a post-quantum
+    part, the key's fingerprint and where it came from, and a clear button
     (``clear_requested``)."""
 
     clear_requested = Signal()
 
-    def __init__(self, title: str, clear_text: str, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        title: str,
+        clear_text: str,
+        parent: QWidget | None = None,
+        *,
+        icon: str = "identification-card",
+    ) -> None:
         super().__init__(parent)
         self.setObjectName("fileChip")
         self.title = label(title)
@@ -86,7 +95,7 @@ class KeyChip(QFrame):
         row = QHBoxLayout(self)
         row.setContentsMargins(12, 8, 8, 8)
         row.setSpacing(12)
-        row.addWidget(icon_label("identification-card", theme.ACCENT, _ICON_SIZE))
+        row.addWidget(icon_label(icon, theme.ACCENT, _ICON_SIZE))
         row.addLayout(text, 1)
         row.addWidget(self.clear_button)
 
@@ -143,9 +152,9 @@ class RecipientField(QWidget):
         try:
             key = service.read_public_key(path)
         except OSError as exc:  # gone, or unreadable
-            problem = f"Can't read {path.name}: {exc.strerror or type(exc).__name__}."
+            problem = cant_read(path, exc)
         except CipherStitchError as exc:  # names the file
-            problem = _sentence(str(exc))
+            problem = sentence(str(exc))
         else:
             self._take(key, path.name)
 
@@ -185,7 +194,7 @@ class RecipientField(QWidget):
         except InvalidPublicKeyError:
             self._show_problem(NOT_A_KEY)
         except CipherStitchError as exc:  # a key of a newer version
-            self._show_problem(_sentence(str(exc)))
+            self._show_problem(sentence(str(exc)))
         else:
             self._take(key, pasted_source(key))
 
@@ -221,8 +230,3 @@ class RecipientField(QWidget):
 
         if bool(self.edit.property("error")) != (problem is not None):
             theme.set_property(self.edit, "error", problem is not None)
-
-
-def _sentence(text: str) -> str:
-    """The service's messages have no full stop; the form's lines do."""
-    return text if text.endswith(".") else f"{text}."

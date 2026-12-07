@@ -298,6 +298,11 @@ def test_a_private_key_that_cant_be_read_is_named_before_its_passphrase(
     assert run(folder) == 1
     assert capsys.readouterr().err == "error: Private key keys is a folder, not a file\n"
 
+    photo = make_image("photo.png")  # chosen by mistake: no passphrase asked for
+
+    assert run(photo) == 1
+    assert capsys.readouterr().err == "error: photo.png isn't a CipherStitch private key\n"
+
 
 @pytest.mark.parametrize("source", ["text", "file", "pasted"])
 def test_hide_for_a_public_key_and_reveal_with_the_private_key(
@@ -486,6 +491,32 @@ def test_a_reveal_with_a_private_key_and_a_password_tries_both(
     assert cli.main(reveal) == 0
     assert asked == ["Passphrase for me.cskey: ", "Password: "]
     assert (tmp_path / "out" / "note.txt").read_bytes() == b"meet at noon"
+
+
+def test_a_plain_payload_found_with_the_key_is_warned_about(
+    make_image: ImageFactory,
+    private_key: Path,
+    note: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """reveal -k tries plain frames first, and "Revealed" alone would read as if the key had
+    opened the file."""
+    plain = tmp_path / "plain.png"
+    service.hide_file(make_image(), note, plain, research=True)
+    _prompts(monkeypatch, VERY_STRONG)
+    out = tmp_path / "out"
+
+    assert cli.main(["reveal", str(plain), "-d", str(out), "-k", str(private_key)]) == 0
+    assert capsys.readouterr() == (
+        f"Revealed {out / note.name}\n",
+        f"warning: {cli_keys.PLAIN_NOT_FOR_THE_KEY}\n",
+    )
+    assert cli_keys.PLAIN_NOT_FOR_THE_KEY == (
+        "the file was hidden without encryption, not for your key, so nothing proves who hid "
+        "it or that it is unchanged"
+    )
 
 
 def test_a_wrong_passphrase_stops_the_reveal_before_the_password(

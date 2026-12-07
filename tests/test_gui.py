@@ -52,6 +52,7 @@ from cipherstitch.gui.pages.reveal_page import (
 from cipherstitch.gui.pages.reveal_status import (
     CANT_TELL,
     ENCRYPTED_HINT,
+    KEY_HINT,
     NOTHING_FOUND,
     RESEARCH_HINT,
     STANDARD_HINT,
@@ -666,7 +667,7 @@ def test_reveal_without_password_on_clean_image(
     qtbot.waitUntil(lambda: reveal.error.isVisibleTo(reveal))
     assert reveal.error.title.text() == NOTHING_FOUND
     # Standard always encrypts: the password may be what was missing
-    assert reveal.error.hints() == (CANT_TELL, ENCRYPTED_HINT, STANDARD_HINT)
+    assert reveal.error.hints() == (CANT_TELL, ENCRYPTED_HINT, KEY_HINT, STANDARD_HINT)
 
 
 @pytest.mark.parametrize(
@@ -1611,13 +1612,18 @@ def test_icon_only_buttons_say_what_they_do(window: MainWindow) -> None:
     suggest = window.hide_page.password.suggest_action
 
     # Both folders, the Hide keyfile's new and clear, the Reveal's clear, the payload's remove,
-    # the public key's clear and both pages' option popovers' close.
-    assert len(buttons) == 9
+    # the public key's clear, the private key's (locked and unlocked) and both pages' option
+    # popovers' close.
+    assert len(buttons) == 11
     assert all(b.toolTip() and b.accessibleName() == b.toolTip() for b in buttons)
     assert suggest.text() == suggest.toolTip() == "Suggest a passphrase"
 
     for edit in (window.hide_page.password.line_edit, window.reveal_page.password):
         assert edit.visibility_toggle.text() == edit.visibility_toggle.toolTip() == "Show password"
+
+    passphrase = window.reveal_page.private_key.passphrase.visibility_toggle
+
+    assert passphrase.text() == passphrase.toolTip() == "Show passphrase"
 
     assert window.hide_page.cipher.accessibleName() == "AES-256-GCM"
 
@@ -1799,7 +1805,13 @@ def test_failed_reveal_shows_the_install_hint_of_the_error(window: MainWindow) -
     reveal._on_failed(NoHiddenDataError(payload.NOT_FOUND_MESSAGE, "Install the extra"))
 
     assert reveal.error.title.text() == NOTHING_FOUND
-    assert reveal.error.hints() == (CANT_TELL, "Install the extra.", ENCRYPTED_HINT, STANDARD_HINT)
+    assert reveal.error.hints() == (
+        CANT_TELL,
+        "Install the extra.",
+        ENCRYPTED_HINT,
+        KEY_HINT,
+        STANDARD_HINT,
+    )
 
     reveal._on_failed(NoHiddenDataError("Hidden data is truncated"))  # found, but damaged
 

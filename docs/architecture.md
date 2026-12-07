@@ -337,7 +337,10 @@ Every error derives from `CipherStitchError`:
   mode adds the Parameters row (`widgets/parameters.py`) for `registry.groups_for` the
   chosen method. In Research mode the Reveal page asks for the method
   (`service.reveal_methods`), the cipher and the parameters, which make its
-  `service.ResearchReveal`. Each page's *Edit…* opens
+  `service.ResearchReveal`. With *My private key* the Reveal page's job unlocks the key file
+  on the worker as its first step (`pages/reveal_secret.KeyReveal`, through
+  `service.unlock_private_key`), then calls `service.reveal(private_key=)` with the key,
+  which the page keeps in memory for the next reveals. Each page's *Edit…* opens
   `widgets/parameter_editor.ParameterEditor` on the page's `parameter_scope()`, a sheet
   over the window built from the registry alone (one `widgets/parameter_rows.ParamRow` per
   parameter, controls by type). Closing it hands the settings to that page's

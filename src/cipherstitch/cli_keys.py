@@ -18,6 +18,11 @@ _ADVICE = (
     "check that the public key they hold is yours"
 )
 _KEY_TEXT = "A public key starts with ciphst1 or ciphstpq1"
+# After reveal -k, which tries plain frames first, found an unencrypted payload
+PLAIN_NOT_FOR_THE_KEY = (
+    "the file was hidden without encryption, not for your key, so nothing proves who hid it "
+    "or that it is unchanged"
+)
 _CONFLICTS = {"--encrypt": NOT_BOTH_KEYS, "--keyfile": RECIPIENT_TAKES_NO_KEYFILE}  # -r refuses
 
 

@@ -261,6 +261,8 @@ def _reveal(args: argparse.Namespace) -> None:
             "and nothing proves who hid it or that it is unchanged",
             file=sys.stderr,
         )
+    elif private_key is not None and result.cipher == CipherId.NONE:
+        print(f"warning: {cli_keys.PLAIN_NOT_FOR_THE_KEY}", file=sys.stderr)
 
     print(f"Revealed {result.path}")
 

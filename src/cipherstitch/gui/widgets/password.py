@@ -27,10 +27,14 @@ USE_THE_DICE = "Use the dice for a strong passphrase"
 
 
 class PasswordEdit(QLineEdit):
-    """A masked line edit with a trailing eye button that shows or hides the text."""
+    """A masked line edit with a trailing eye button that shows or hides the text, which the
+    button calls ``noun`` ("Show password")."""
 
-    def __init__(self, placeholder: str, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, placeholder: str, parent: QWidget | None = None, *, noun: str = "password"
+    ) -> None:
         super().__init__(parent, echoMode=QLineEdit.EchoMode.Password, placeholderText=placeholder)
+        self._noun = noun
         self.visibility_toggle = self.addAction(
             theme.icon("eye", theme.MUTED), QLineEdit.ActionPosition.TrailingPosition
         )
@@ -41,7 +45,7 @@ class PasswordEdit(QLineEdit):
     def _show_text(self, is_shown: bool) -> None:
         self.setEchoMode(QLineEdit.EchoMode.Normal if is_shown else QLineEdit.EchoMode.Password)
         self.visibility_toggle.setIcon(theme.icon("eye-slash" if is_shown else "eye", theme.MUTED))
-        text = "Hide password" if is_shown else "Show password"
+        text = f"Hide {self._noun}" if is_shown else f"Show {self._noun}"
         self.visibility_toggle.setText(text)  # read out, not drawn: the button shows the icon
         self.visibility_toggle.setToolTip(text)
 

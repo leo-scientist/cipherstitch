@@ -250,7 +250,10 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 (Qt override)
         """Every job is cancelled: one left running would write its output after the window
         has gone. A job stops only at its next step, seconds away on a large picture, so
-        while one runs the window hides and the app quits once the last one has ended."""
+        while one runs the window hides and the app quits once the last one has ended. An
+        unlocked private key is forgotten first."""
+        self.reveal_page.forget_private_key()
+
         for page in self._form_pages():
             page.cancel_tasks()
 
@@ -328,9 +331,11 @@ class MainWindow(QMainWindow):
         self.drop_overlay.set_carrier_icon(self.hide_page.carrier_icon())
         self.drop_overlay.set_carrier_formats(format_names(self._carrier_suffixes()))
         self.drop_overlay.set_payload_encrypted(self.hide_page.options().is_encrypted)
-        # Their key's zone only on Hide, whose form it fills: Reveal shows no recipient.
-        takes_key = self.mode.value() == _HIDE and self.hide_page.takes_public_key(path)
-        self.drop_overlay.set_public_key_shown(takes_key)
+        # Each key's zone only on the page whose form it fills: theirs on Hide, mine on Reveal.
+        is_hide = self.mode.value() == _HIDE
+        self.drop_overlay.set_public_key_shown(is_hide and self.hide_page.takes_public_key(path))
+        takes_mine = not is_hide and self.reveal_page.takes_private_key(path)
+        self.drop_overlay.set_private_key_shown(takes_mine)
         self.drop_overlay.setGeometry(self._root.rect())
         self.drop_overlay.raise_()
         self.drop_overlay.show()
@@ -364,6 +369,8 @@ class MainWindow(QMainWindow):
             self.hide_page.set_payload_file(path)
         elif zone == DropZone.PUBLIC_KEY:
             self.hide_page.set_public_key_file(path)
+        elif zone == DropZone.PRIVATE_KEY:
+            self.reveal_page.set_private_key_file(path)
         elif self.mode.value() == _REVEAL:
             self.reveal_page.set_carrier_file(path)
         else:

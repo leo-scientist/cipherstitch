@@ -25,7 +25,6 @@ from cipherstitch.gui.widgets.toggle import ToggleSwitch
 from cipherstitch.params import profile
 from cipherstitch.params.profile import Profile
 from cipherstitch.params.settings import Settings
-from cipherstitch.recipients import keys
 
 from .conftest import EXTENSION_FIXTURES, ImageFactory, use_extensions
 from .gui_support import STRONG, drag_enter, isolated_session, new_window
@@ -604,7 +603,8 @@ def test_a_standard_window_never_loads_the_extensions(
     assert (tmp_path / "out" / secret.name).read_bytes() == SECRET
 
     # For a public key: the choice, a .cspub dragged in, the Key exchange popover, a hide.
-    private_key = keys.new_private_key()
+    key_file = tmp_path / "me.cskey"
+    private_key = service.new_private_key(key_file, STRONG)
     public_key = tmp_path / "anna.cspub"
     service.save_public_key(public_key, private_key.public_key())
     window.mode.set_value("hide")
@@ -618,7 +618,30 @@ def test_a_standard_window_never_loads_the_extensions(
 
     output = hide._last_output
     assert output is not None
-    revealed = service.reveal(output, tmp_path / "key-out", private_key=private_key)
 
-    assert revealed.path.read_bytes() == SECRET
+    # Revealed with the private key: the choice, a .cskey dragged in, every option's popover,
+    # unlocking on the worker, then a reveal with the key kept unlocked.
+    window.mode.set_value("reveal")
+    reveal.set_carrier_file(output)
+    reveal.set_output_dir(tmp_path / "key-out")
+    reveal.unlock.button("key").click()
+    drag_enter(window, key_file)
+    reveal.set_private_key_file(key_file)
+    reveal.private_key.passphrase.setText(STRONG)
+
+    for token in reveal.option_control.line.tokens():
+        reveal.option_control.line.button(token.id).click()
+        reveal.option_control.close_popover()
+
+    reveal.footer.primary.click()
+    qtbot.waitUntil(lambda: reveal.result_card.isVisibleTo(reveal))
+
+    assert reveal.private_key.key() == private_key
+    assert (tmp_path / "key-out" / secret.name).read_bytes() == SECRET
+
+    reveal.set_output_dir(tmp_path / "key-out-2")
+    reveal.footer.primary.click()
+    qtbot.waitUntil(lambda: (tmp_path / "key-out-2" / secret.name).exists())
+    qtbot.waitUntil(lambda: not reveal.footer.is_working)
+
     assert not window.extension_failures.isVisibleTo(window)

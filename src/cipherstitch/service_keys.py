@@ -35,15 +35,20 @@ def check_keyfile(path: Path) -> None:
 
 def check_private_key(path: Path) -> None:
     """Raises why ``path`` can't be a private key file before its passphrase is asked for: a
-    folder, a named pipe, or a file that can't be read (a missing one keeps its
-    ``FileNotFoundError``). Whether it holds a key shows only when it unlocks."""
+    folder, a named pipe, a file that can't be read (a missing one keeps its
+    ``FileNotFoundError``), or one of another size than every private key file has, such as
+    a photo or a .cspub file chosen by mistake. Whether a file of that size holds a key shows
+    only when it unlocks: its bytes look random."""
     problem = regular_file_problem(path)  # before opening: a named pipe would block
 
     if problem is not None:
         raise CipherStitchError(f"Private key {problem}")
 
-    with path.open("rb"):
-        pass
+    with path.open("rb") as file:
+        size = len(file.read(keys.FILE_SIZE + 1))
+
+    if size != keys.FILE_SIZE:  # keys.unlock refuses it too, in a wrong passphrase's words
+        raise CipherStitchError(f"{path.name} isn't a CipherStitch private key")
 
 
 def keyfile_key(keyfile: Path | None, *, is_encrypted: bool, has_password: bool) -> bytes | None:

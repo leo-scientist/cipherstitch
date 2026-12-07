@@ -14,14 +14,22 @@ yet go under *Unreleased*.
   file locked by a passphrase, and prints the public key and its fingerprint. `ciphst hide
   -r` hides for a public key, `ciphst reveal -k` reveals with a private key, `ciphst pubkey`
   prints a lost public key again, and `ciphst capacity` adds the room for a file hidden for
-  a public key. `hide_file` takes `recipient=`, and `reveal_file` takes `private_key=` and
-  `passphrase=`. The key exchange is X25519, stored with Elligator 2 so that it looks like
-  random bytes, in Standard and Research mode. Files hidden with a password read as before.
+  a public key. A file that can't be a private key, such as a photo, is named before its
+  passphrase is asked for. `hide_file` takes `recipient=`, and `reveal_file` takes
+  `private_key=` and `passphrase=`. The key exchange is X25519, stored with Elligator 2 so
+  that it looks like random bytes, in Standard and Research mode. Files hidden with a
+  password read as before.
 - The app hides for a public key too: *Who can open it* offers *Anyone with the password* or
   *One person, by their public key*. Paste their key or open their `.cspub` file, or drop
   it on the window, and a chip shows its fingerprint to check with them. The Options show
   *Classical key exchange* in place of the keyfile, and the footer says whom the file was
   hidden for.
+- The app reveals with your private key too: *Unlock with* offers *Password* or *My private
+  key*. Open your `.cskey` file or drop it on the window and type its passphrase. The key is
+  unlocked as the reveal's first step and stays unlocked in memory until you clear it,
+  choose *Password*, switch Research mode or close the window, so the next files don't ask
+  again. When nothing is found, the error names your key's fingerprint to check with the
+  sender, and the result card says *classical key exchange*.
 
 ### Changed
 
@@ -29,8 +37,8 @@ yet go under *Unreleased*.
   `ciphst hide --re` (now also `--recipient`) must be at least `--res` for `--research`,
   and `ciphst reveal --pr` (now also `--private-key`) at least `--pro` for `--profile`.
 - A simpler app. Hide asks three numbered questions, *What to hide*, *Hide it in* and *Who
-  can open it*, and Reveal two, *File to reveal* and *Password*. Each turns into a check once
-  answered, and an empty step is a card to drop a file on or click.
+  can open it*, and Reveal two, *File to reveal* and *Unlock with*. Each turns into a check
+  once answered, and an empty step is a card to drop a file on or click.
 - The app's other choices moved to one Options line under the steps, which shows each
   option's value as a token: method, encryption, keyfile, Research parameters and where the
   file goes. A token opens a popover with that option, and *All options…* opens a sheet with

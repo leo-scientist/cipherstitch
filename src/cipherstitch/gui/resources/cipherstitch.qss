@@ -46,6 +46,8 @@ QComboBox QAbstractItemView {
   background: #232532; border: 1px solid #595d6c; border-radius: 8px; padding: 4px;
   outline: 0; selection-background-color: #2b2741; selection-color: #e7e5fe;
 }
+/* An option that can't be picked now, such as No encryption with a private key */
+QComboBox QAbstractItemView::item:disabled { color: #75798c; }
 
 /* — buttons — */
 QPushButton {
@@ -98,6 +100,8 @@ QPushButton#researchSwitch:pressed, QPushButton#researchSwitch:checked { backgro
 QFrame#fileChip { background: #232532; border: 1px solid #383946; border-radius: 8px; }
 QFrame#fileChip[clickable="true"]:hover { border-color: #75798c; }
 QFrame#fileChip[clickable="true"]:focus { border-color: #9184d9; }
+/* An unlocked private key: its chip keeps the accent border while the key stays in memory */
+QFrame#fileChip[unlocked="true"] { border-color: #5d5294; }
 QPushButton#chipRemove { border-color: transparent; min-width: 28px; max-width: 28px; min-height: 28px; max-height: 28px; }
 /* The Hide page's carrier card: the carrier's chip, the capacity meter and the advice */
 QFrame#carrierCard { background: #232532; border: 1px solid #383946; border-radius: 8px; }

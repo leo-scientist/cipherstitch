@@ -269,7 +269,9 @@ profile.
 - **No settings.** The app starts in Standard mode every time. The options, Research
   mode's parameters and the profiles used lately last until it quits.
 - **No keys.** Private and public keys are files you keep, like keyfiles. CipherStitch
-  keeps no list of keys or contacts.
+  keeps no list of keys or contacts. A private key the app has unlocked stays in memory, so
+  that the next reveals don't ask for its passphrase again, until you clear it, choose
+  *Password*, switch Research mode or close the window. The passphrase itself never stays.
 - **No folder history.** Qt's file dialogs record the folder they last showed, and their
   history, in settings that every Qt app shares, and Qt has no option to turn that off.
   These are `~/Library/Preferences/com.qtproject.plist` on macOS, `~/.config/QtProject.conf`

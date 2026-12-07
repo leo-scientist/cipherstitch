@@ -7,9 +7,9 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QPushButton, QVBoxLayout, QWi
 from cipherstitch.gui import theme
 from cipherstitch.gui.widgets.common import (
     SHOW_IN_FOLDER,
+    ElidedLabel,
     display_path,
     icon_label,
-    plain_label,
     set_icon,
 )
 from cipherstitch.sizes import format_size
@@ -31,8 +31,10 @@ class ResultCard(QFrame):
         super().__init__(parent)
         self.setObjectName("resultCard")
         self.icon = icon_label("file", theme.ACCENT_300, _ICON_SIZE)
-        self.title = plain_label()  # the revealed file's name
-        self.details = plain_label(role="muted")  # the folder it was saved to
+        # The revealed file's name, and the folder it was saved to: cut rather than widen the
+        # form, as a long folder would
+        self.title = ElidedLabel()
+        self.details = ElidedLabel("muted")
         self.show_button = QPushButton(SHOW_IN_FOLDER)
         self.show_button.setProperty("variant", "ghost")
 
@@ -47,7 +49,10 @@ class ResultCard(QFrame):
         row.addLayout(text, 1)
         row.addWidget(self.show_button)
 
-    def show_result(self, path: Path, size: int, *, is_verified: bool) -> None:
+    def show_result(
+        self, path: Path, size: int, *, is_verified: bool, exchange: str | None = None
+    ) -> None:
+        """``exchange`` names the key exchange of a payload hidden for a public key."""
         icon_name = _ICONS_BY_SUFFIX.get(path.suffix.lower(), "file")
         set_icon(self.icon, icon_name, theme.ACCENT_300, _ICON_SIZE)
         self.title.setText(path.name)
@@ -55,6 +60,9 @@ class ResultCard(QFrame):
 
         if is_verified:
             parts.append("integrity verified")
+
+        if exchange is not None:
+            parts.append(exchange)
 
         parts.append(f"saved to {display_path(path.parent)}")
         self.details.setText(" · ".join(parts))

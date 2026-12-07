@@ -112,6 +112,7 @@ Extracts the hidden file from `CARRIER` into a directory, under its original nam
 - Revealing never overwrites a file. It fails with `… already exists in …` instead.
 - If you give a password but the payload was not encrypted, a warning says that the
   password was not used and that nothing proves who hid the file or that it is unchanged.
+  With `-k` the warning says that the file wasn't hidden for your key.
 
 ```bash
 ciphst reveal cover-2.png -d ./out -e
@@ -310,21 +311,38 @@ systems).
 **Reveal**
 
 1. **File to reveal:** drop the file you received on the card, or click it to choose one.
-2. **Password:** leave it empty if the file was hidden without encryption.
+2. **Unlock with:** two cards, *Password* and *My private key*. Each keeps what you typed or
+   chose while the other shows.
+   - With the password the sender gave you. Leave it empty if the file was hidden without
+     encryption.
+   - With *My private key*, for a file hidden for your [public key](#public-keys): click
+     *Open…* for your `.cskey` file, or drop it on the window, and type its passphrase. A
+     file that can't be a private key, such as a photo or a `.cspub` file, is refused at
+     once. Reveal unlocks the key as its first step, *Unlocking the private key*, then
+     reveals with it. Once unlocked, the chip shows the key's fingerprint and the passphrase
+     field goes away, so the next files don't ask for it again. The unlocked key stays in
+     memory only, until you click the chip's clear button, choose *Password*, switch
+     Research mode or close the window. Choosing *Password* keeps the key file, locked.
 
 In Standard mode Reveal tries every method and cipher the file type can hold, at
 Standard's values, except the Experimental methods. The footer says *Choose the file to
-reveal*, then *Ready*, and *Revealed* once the result card shows. The card shows the
-revealed file, *integrity verified* for encrypted payloads, and a button that shows it in
-Finder.
+reveal*, with your private key *Open your private key* and *Enter the passphrase of your
+private key*, then *Ready*, and *Revealed* once the result card shows. The card shows the
+revealed file, *integrity verified* for encrypted payloads, *classical key exchange* for a
+file hidden for a public key, and a button that shows it in Finder. When a password was
+typed or a private key used but the payload was not encrypted, a warning under the card
+says that nothing proves who hid the file or that it is unchanged.
 
 When nothing is revealed, one block under the password says *Nothing found with this
 password.* whatever the cause, since CipherStitch can't tell a wrong password from a
 changed file or one that holds nothing. Short lines under it say what to check: the
-password if none was typed, and in Standard mode that a file hidden in Research mode needs
-Research mode and the same options. A payload found but damaged says *Hidden data is
-truncated.* instead. Any other failure, such as a file of that name already in the folder,
-shows in the footer.
+password or your private key if no password was typed, and in Standard mode that a file
+hidden in Research mode needs Research mode and the same options. With your private key
+the block says *Nothing found for this key.* and names your key's fingerprint, so that you
+can ask the sender which key they hid the file for. A wrong passphrase stops the reveal
+before anything else is tried, with *Couldn't unlock* and the key file's name, and the key
+stays locked. A payload found but damaged says *Hidden data is truncated.* instead. Any
+other failure, such as a file of that name already in the folder, shows in the footer.
 
 **Options**
 
@@ -368,11 +386,13 @@ or the other choices are greyed out and can't be picked. Hover over one to see w
 On Reveal, Standard mode has *Finds the method by itself*, whose popover says so, then
 **Keyfile** (the one used for hiding, if one was) and **Save to** (your Downloads folder by
 default). Research mode replaces the first with **Method**, **Encryption** and **Research
-parameters** (see below).
+parameters** (see below). With *My private key* there is no Keyfile, since a keyfile goes
+with a password only, and Research mode's *No encryption* is greyed out.
 
 **Drag and drop.** Drop a file on the window and choose a zone: *Use as carrier* or *Hide
 this file*. While Hide is for one person, a `.cspub` file gets a third zone, *Use as their
-key*. On Reveal the file goes to *File to reveal*.
+key*. On Reveal the file goes to *File to reveal*, and while Reveal is with your private
+key, a `.cskey` file gets a third zone, *Use as my private key*.
 
 **Research mode.** The app starts in [Standard mode](#standard-and-research-mode): Method
 and Encryption list only what it offers, the capacity bar's limit is the advised size, and
@@ -565,7 +585,8 @@ ciphst hide cover.png report.pdf -o cover-3.png -r ciphst1qyq5s4q2cmq24qhv5wvp6d
 - A `--profile` works as with a password, and its cipher `none` gives way to the default
   cipher, as with `-e`. Profiles never hold keys.
 
-**Reveal with your private key** with `-k`, which asks for its passphrase:
+**Reveal with your private key** in the app with *My private key* under *Unlock with* (see
+[Desktop app](#desktop-app)), or with `-k`, which asks for its passphrase:
 
 ```text
 $ ciphst reveal cover-3.png -d ./out -k me.cskey
@@ -574,7 +595,8 @@ Revealed out/report.pdf
 ```
 
 - A wrong passphrase stops with `Couldn't unlock me.cskey. The passphrase is wrong, or this
-  isn't a CipherStitch private key`, before anything else is tried.
+  isn't a CipherStitch private key`, before anything else is tried. A file of another size
+  than a private key file, such as a photo, is refused before the passphrase is asked for.
 - When nothing is found, a hint names your key's fingerprint, so that you can ask the sender
   which key they hid the file for.
 - Add `-e` when a file may have been hidden either for your key or with a password: both

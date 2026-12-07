@@ -1,5 +1,5 @@
 """Overlay shown while a file is dragged over the window: two drop zones, and a third for a
-public key file while Hide is for one."""
+public key file while Hide is for one, or for a private key file while Reveal is with one."""
 
 from collections.abc import Iterable
 from enum import StrEnum
@@ -14,6 +14,7 @@ _ICON_SIZE = 40
 _ENCRYPTED = "Encrypted, then embedded in the carrier"
 _PLAIN = "Embedded in the carrier without encryption"
 _ONLY_THEY = "Only they can open the hidden file"
+_FOR_YOU = "For files hidden for you"
 
 
 def format_names(suffixes: Iterable[str]) -> str:
@@ -25,6 +26,7 @@ class DropZone(StrEnum):
     CARRIER = "carrier"
     PAYLOAD = "payload"
     PUBLIC_KEY = "publicKey"
+    PRIVATE_KEY = "privateKey"
 
 
 class _ZoneFrame(QFrame):
@@ -55,6 +57,7 @@ class DropOverlay(QWidget):
             DropZone.CARRIER: _ZoneFrame("image", "Use as carrier", ""),  # set on each drag
             DropZone.PAYLOAD: _ZoneFrame("lock-key", "Hide this file", _ENCRYPTED),
             DropZone.PUBLIC_KEY: _ZoneFrame("identification-card", "Use as their key", _ONLY_THEY),
+            DropZone.PRIVATE_KEY: _ZoneFrame("keyhole", "Use as my private key", _FOR_YOU),
         }
         layout = QHBoxLayout(self)
         layout.setContentsMargins(20, 20, 20, 20)
@@ -64,6 +67,7 @@ class DropOverlay(QWidget):
             layout.addWidget(zone, 1)
 
         self.set_public_key_shown(False)
+        self.set_private_key_shown(False)
         self.hide()
 
     def set_carrier_icon(self, icon_name: str) -> None:
@@ -77,6 +81,9 @@ class DropOverlay(QWidget):
 
     def set_public_key_shown(self, is_shown: bool) -> None:
         self._zones[DropZone.PUBLIC_KEY].setVisible(is_shown)
+
+    def set_private_key_shown(self, is_shown: bool) -> None:
+        self._zones[DropZone.PRIVATE_KEY].setVisible(is_shown)
 
     def zone_at(self, position: QPoint) -> DropZone | None:
         return next(

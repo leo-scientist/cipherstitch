@@ -86,6 +86,37 @@ def test_a_new_private_key_unlocks_to_the_same_key(tmp_path: Path) -> None:
         service.new_private_key(path, VERY_STRONG)
 
 
+def test_a_file_that_cant_be_a_private_key_is_refused_before_its_passphrase(
+    tmp_path: Path,
+) -> None:
+    """A file of another size never unlocks, so it is named at once: a photo or a .cspub
+    chosen by mistake. One of the right size may be a key until a passphrase says otherwise."""
+    path = tmp_path / "me.cskey"
+    service.new_private_key(path, VERY_STRONG)
+    public = tmp_path / "anna.cspub"
+    service.save_public_key(public, KEY)
+    random_bytes = tmp_path / "random.cskey"
+    random_bytes.write_bytes(bytes(keys.FILE_SIZE))
+    longer = tmp_path / "longer.cskey"
+    longer.write_bytes(path.read_bytes() + b"\0")
+
+    assert service.check_private_key(path) is None
+    assert service.check_private_key(random_bytes) is None
+
+    for refused in (public, longer):
+        with pytest.raises(CipherStitchError, match=f"^{refused.name} isn't a CipherStitch pri"):
+            service.check_private_key(refused)
+
+    folder = tmp_path / "keys"
+    folder.mkdir()
+
+    with pytest.raises(CipherStitchError, match=r"^Private key keys is a folder, not a file$"):
+        service.check_private_key(folder)
+
+    with pytest.raises(FileNotFoundError):
+        service.check_private_key(tmp_path / "missing.cskey")
+
+
 def test_standard_mode_needs_a_very_strong_passphrase(tmp_path: Path) -> None:
     """Checked as a password is when hiding, before anything is written."""
     path = tmp_path / "me.cskey"
