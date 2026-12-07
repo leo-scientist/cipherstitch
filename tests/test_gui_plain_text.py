@@ -3,6 +3,7 @@ that look like markup are never rendered as rich text, in labels or in tooltips.
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -16,6 +17,7 @@ from pytestqt.qtbot import QtBot
 from cipherstitch import keyfiles, payload, service
 from cipherstitch.catalog import MethodId
 from cipherstitch.errors import NoHiddenDataError
+from cipherstitch.gui import file_dialogs
 from cipherstitch.gui.main_window import MainWindow
 from cipherstitch.gui.pages.reveal_status import unlock_failure
 from cipherstitch.gui.widgets import keyfile as keyfile_widget
@@ -28,7 +30,7 @@ from cipherstitch.gui.widgets.steps import StepHeader
 from cipherstitch.recipients import keys
 
 from .conftest import ImageFactory
-from .gui_support import isolated_session, new_window
+from .gui_support import STRONG, isolated_session, new_window
 
 MARKUP = "<b>"
 
@@ -251,6 +253,62 @@ def test_private_key_file_names_and_problems_show_as_written(
 
     assert reveal.error.title.text().startswith(f"Couldn't unlock {path.name}.")
     assert _rich_labels(window) == []
+
+
+def test_the_keys_sheet_shows_file_names_and_folders_as_written(
+    qtbot: QtBot, window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The saved line, the loss warning, a taken path's refusal (file and folder), a save's
+    refusal and a key that didn't unlock name the files as written."""
+    folder = tmp_path / f"{MARKUP}keys"
+    folder.mkdir()
+    path = folder / f"{MARKUP}kit.cskey"
+    public = folder / f"{MARKUP}kit.cspub"
+    chosen = iter([path, public, public, path, path])
+
+    def dialog(*_args: object) -> tuple[str, str]:
+        return str(next(chosen)), ""
+
+    dialogs = SimpleNamespace(getSaveFileName=dialog, getOpenFileName=dialog)
+    monkeypatch.setattr(file_dialogs, "QFileDialog", dialogs)
+    sheet = window.key_sheet
+    window.show()
+    window.new_key_pair.trigger()
+    sheet.passphrase.line_edit.setText(STRONG)
+    sheet.passphrase.repeat_edit.setText(STRONG)
+    sheet.primary.click()
+    qtbot.waitUntil(sheet.done.isVisible, timeout=20000)
+
+    assert sheet.saved.text().endswith(f"{folder.name}/{path.name}")
+    assert sheet.warning.messages()[0].startswith(f"Lose {path.name} or")
+    assert _rich_labels(sheet) == []
+
+    sheet.card.save_button.click()
+    sheet.card.save_button.click()  # taken now
+
+    assert sheet.card.problem.messages()[0].startswith(f"{public.name} already exists in ")
+    assert folder.name in sheet.card.problem.messages()[0]
+    assert _rich_labels(sheet) == []
+
+    sheet.done.click()
+    window.new_key_pair.trigger()
+    sheet.passphrase.line_edit.setText(STRONG)
+    sheet.passphrase.repeat_edit.setText(STRONG)
+    sheet.primary.click()
+
+    assert sheet.problem.messages()[0].startswith(f"{path.name} already exists in ")
+    assert _rich_labels(sheet) == []
+
+    sheet.cancel.click()
+    window.get_public_key_back.trigger()
+    sheet.private_key.open_button.click()
+    sheet.private_key.passphrase.setText("not the passphrase")
+    sheet.primary.click()
+    qtbot.waitUntil(sheet.problem.isVisible, timeout=20000)
+
+    assert sheet.private_key.locked_chip.meta.text().startswith(f"{path.name} · ")
+    assert sheet.problem.messages()[0].startswith(f"Couldn't unlock {path.name}.")
+    assert _rich_labels(sheet) == []
 
 
 def test_the_redesigns_widgets_show_file_names_as_written(qtbot: QtBot) -> None:

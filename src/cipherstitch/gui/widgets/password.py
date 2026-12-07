@@ -1,12 +1,13 @@
-"""Password inputs: a line edit that can show its text, and the Hide page's pair side by side
-(a passphrase suggestion and the eye in the first, "Repeat password" in the second) over a
-4-segment strength meter with one label: a mismatch, the mode's minimum, the suggestion's
-note, the strength and the key derivation, or a hint while empty."""
+"""Password inputs: a line edit that can show its text, and a pair side by side (a passphrase
+suggestion and the eye in the first, "Repeat password" in the second) over a 4-segment
+strength meter with one label: a mismatch, the mode's minimum, the suggestion's note, the
+strength and the key derivation, or a hint while empty. The Hide page's pair sets a password,
+the Keys sheet's a private key's passphrase."""
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
-from cipherstitch import kdf, service
+from cipherstitch import kdf, service, standard
 from cipherstitch.gui import theme
 from cipherstitch.gui.widgets.common import label
 from cipherstitch.password import STRENGTH_LABELS, password_strength
@@ -22,7 +23,7 @@ SUGGESTION_NOTE = (
     "Write this passphrase down or keep it in a password manager. It can't be recovered."
 )
 SUGGESTION_TIP = "The dice button suggests a passphrase that qualifies."
-MISMATCH = "The passwords don't match"
+MISMATCH = "The {noun}s don't match"
 USE_THE_DICE = "Use the dice for a strong passphrase"
 
 
@@ -51,16 +52,19 @@ class PasswordEdit(QLineEdit):
 
 
 class PasswordField(QWidget):
-    def __init__(self, parent: QWidget | None = None) -> None:
+    """The pair for a new ``noun``: "password", or a private key's "passphrase"."""
+
+    def __init__(self, parent: QWidget | None = None, *, noun: str = "password") -> None:
         super().__init__(parent)
-        self.line_edit = PasswordEdit("Password")
+        self._noun = noun
+        self.line_edit = PasswordEdit(noun.capitalize(), noun=noun)
         self.suggest_action = self.line_edit.addAction(
             theme.icon("dice-five", theme.MUTED), QLineEdit.ActionPosition.TrailingPosition
         )
         self.suggest_action.setText(SUGGEST)  # read out, not drawn
         self.suggest_action.setToolTip(SUGGEST)
         self.suggest_action.triggered.connect(self._suggest)
-        self.repeat_edit = PasswordEdit("Repeat password")
+        self.repeat_edit = PasswordEdit(f"Repeat {noun}", noun=noun)
         # One eye, in the first field, shows or hides both.
         self.repeat_edit.visibility_toggle.setVisible(False)
         self.line_edit.visibility_toggle.toggled.connect(
@@ -124,6 +128,14 @@ class PasswordField(QWidget):
 
         self._show_state()
 
+    def require_mode_minimum(self, minimum: int, *, is_research: bool) -> None:
+        """Require the strength the mode needs, ``minimum``, as the service checks it: the
+        label names the mode's rule, and the meter's tooltip says why."""
+        name = STRENGTH_LABELS[minimum].lower()
+        needs = f"Needs {name}" if is_research else f"Standard needs {name}"
+        reason = standard.password_minimum(minimum, is_research=is_research, what=self._noun)
+        self.set_min_strength(minimum, needs, reason)
+
     def set_kdf_name(self, name: str) -> None:
         """What derives the key, shown beside the strength."""
         self._kdf_name = name
@@ -169,7 +181,7 @@ class PasswordField(QWidget):
         name = STRENGTH_LABELS[max(strength, _WEAKEST_TYPED)]
 
         if self.is_mismatched():
-            return MISMATCH, True
+            return MISMATCH.format(noun=self._noun), True
 
         if password and strength < self._min_strength:
             return f"{name}. {self._needs}", True

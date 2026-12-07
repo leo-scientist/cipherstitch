@@ -151,6 +151,7 @@ class RevealPage(OperationPage):
         self.unlock = self._secret.unlock
         self.password = self._secret.password
         self.private_key = self._secret.private_key
+        self.make_key_pair = self._secret.make_key_pair  # the window opens the Keys sheet
         self.error = self._secret.error
 
         return self._secret.widget

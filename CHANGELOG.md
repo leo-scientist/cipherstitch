@@ -30,6 +30,11 @@ yet go under *Unreleased*.
   choose *Password*, switch Research mode or close the window, so the next files don't ask
   again. When nothing is found, the error names your key's fingerprint to check with the
   sender, and the result card says *classical key exchange*.
+- The app makes key pairs too: the header's *Keys* menu, in both modes, opens a sheet with
+  *New key pair…* (a passphrase with the mode's password minimum, then where to save the
+  private key, never over a file) and *Get a public key back…* (a private key and its
+  passphrase). It shows the public key's fingerprint, with *Copy*, the only clipboard write
+  in the app, and *Save .cspub…*. *Make a key pair…* on Reveal opens it too.
 
 ### Changed
 

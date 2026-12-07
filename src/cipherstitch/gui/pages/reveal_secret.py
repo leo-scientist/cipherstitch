@@ -10,7 +10,7 @@ import functools
 from collections.abc import Callable, Sequence
 
 from PySide6.QtGui import QStandardItemModel
-from PySide6.QtWidgets import QComboBox
+from PySide6.QtWidgets import QComboBox, QPushButton
 
 from cipherstitch import catalog, service
 from cipherstitch.catalog import CipherId, CipherKey
@@ -30,6 +30,7 @@ CHOICES = (
     Choice(GIVEN, "password", "Password", "The one the sender gave you"),
     Choice(MINE, "keyhole", "My private key", "For files hidden for you"),
 )
+MAKE_KEY_PAIR = "Make a key pair…"  # in the empty private key chip
 NOT_WITH_A_KEY = "not with a private key"  # after No encryption in the Encryption combo
 KEY_EXCHANGES = {service.KeyExchange.CLASSICAL: "classical key exchange"}  # the result card's
 
@@ -90,6 +91,9 @@ class RevealSecret:
         self.unlock = ChoiceCards(CHOICES)
         self.password = PasswordEdit("")
         self.private_key = PrivateKeyField()
+        self.make_key_pair = QPushButton(MAKE_KEY_PAIR)  # opens the Keys sheet
+        self.make_key_pair.setProperty("variant", "link")
+        self.private_key.empty_actions.insertWidget(0, self.make_key_pair)
         self.error = ErrorBlock()
         self.widget = column(
             self.step,

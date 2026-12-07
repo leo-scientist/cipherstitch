@@ -420,6 +420,22 @@ def test_each_mode_explains_its_password_minimum() -> None:
     assert standard.password_minimum(0, is_research=True) == ""
 
 
+def test_a_private_keys_passphrase_follows_the_password_minimum() -> None:
+    rule = standard.password_minimum(
+        standard.MIN_PASSWORD_STRENGTH, is_research=False, what="passphrase"
+    )
+
+    assert rule == (
+        "Standard mode requires a very strong passphrase, one zxcvbn estimates would take at "
+        "least 10¹⁰ guesses. Anyone who has the file can try passphrases offline for years. "
+        "Research mode sets its own minimum."
+    )
+    assert standard.password_minimum(2, is_research=True, what="passphrase") == (
+        "The Research parameters require a fair passphrase, one zxcvbn estimates would take at "
+        "least 10⁶ guesses. The Minimum password strength parameter (crypto.minpw) sets it."
+    )
+
+
 @pytest.mark.parametrize(("minimum", "is_refused"), [(None, True), (4, True), (2, False)])
 def test_research_takes_the_password_minimum_from_its_settings(
     make_image: ImageFactory, tmp_path: Path, minimum: int | None, is_refused: bool

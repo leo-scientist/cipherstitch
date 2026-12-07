@@ -1,11 +1,11 @@
-"""CipherStitch main window: Hide/Reveal switch, Research mode switch and its banner, the
-pages, the sheets over them and the drag-and-drop overlay."""
+"""CipherStitch main window: Hide/Reveal switch, the Keys menu, Research mode switch and its
+banner, the pages, the sheets over them and the drag-and-drop overlay."""
 
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QSize
+from PySide6.QtCore import QEvent, QSize, Qt
 from PySide6.QtGui import (
     QAction,
     QCloseEvent,
@@ -21,6 +21,8 @@ from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
     QMainWindow,
+    QMenu,
+    QPushButton,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -28,7 +30,9 @@ from PySide6.QtWidgets import (
 
 from cipherstitch import service
 from cipherstitch.extension_loader import Failure
+from cipherstitch.gui import theme
 from cipherstitch.gui.pages.hide_page import HidePage
+from cipherstitch.gui.pages.keys_control import KeysControl
 from cipherstitch.gui.pages.options_control import OptionsControl
 from cipherstitch.gui.pages.reveal_page import RevealPage
 from cipherstitch.gui.widgets.drop_overlay import DropOverlay, DropZone, format_names
@@ -44,6 +48,11 @@ RESEARCH_TITLE = f"{APP_NAME} — Research"
 WINDOW_WIDTH = 800
 WINDOW_MIN_HEIGHT = 640
 _FRAME_MARGIN = 48  # the title bar, and a little room, above the screen's available area
+KEYS = "Keys"
+NEW_KEY_PAIR = "New key pair…"
+GET_PUBLIC_KEY_BACK = "Get a public key back…"
+_KEYS_ICON_SIZE = 17
+_SWITCHES_SPACING = 4  # between the Keys menu and the Research switch, as the design has it
 _HIDE = "hide"
 _REVEAL = "reveal"
 _printed_failures: tuple[Failure, ...] = ()  # already on stderr: the loader keeps one tuple
@@ -98,14 +107,19 @@ class MainWindow(QMainWindow):
         self._root = root
         root.setObjectName("root")
         self.mode = SegmentedControl([(_HIDE, "Hide", "eye-slash"), (_REVEAL, "Reveal", "eye")])
+        self.keys_button = self._keys_button()
         self.research_switch = ResearchSwitch()
         self.research_banner = ResearchBanner()
         self.extension_failures = WarningList(top_margin=0)  # Research mode's, under its banner
-        header = QHBoxLayout()  # Keys, for public keys, will go before the switch
+        switches = QHBoxLayout()
+        switches.setSpacing(_SWITCHES_SPACING)
+        switches.addWidget(self.keys_button)
+        switches.addWidget(self.research_switch)
+        header = QHBoxLayout()
         header.setSpacing(16)
         header.addWidget(self.mode)
         header.addStretch(1)
-        header.addWidget(self.research_switch)
+        header.addLayout(switches)
         mode_bar = QWidget()
         mode_layout = QVBoxLayout(mode_bar)
         mode_layout.setContentsMargins(28, 20, 28, 4)
@@ -118,6 +132,9 @@ class MainWindow(QMainWindow):
         self.reveal_page = RevealPage()
         self.hide_page.idle.connect(self._quit_once_idle)
         self.reveal_page.idle.connect(self._quit_once_idle)
+
+        for page in (self.hide_page, self.reveal_page):
+            page.footer.working_changed.connect(lambda _is_working: self._enable_keys())
         self.pages = QStackedWidget()
         self.pages.addWidget(self.hide_page)
         self.pages.addWidget(self.reveal_page)
@@ -136,7 +153,17 @@ class MainWindow(QMainWindow):
             control.sheet_shown.connect(lambda is_shown: self._set_covered(is_covered=is_shown))
 
         self.parameter_editor = ParameterEditor(root)
-        self._pending_profile: Path | None = None  # opened while the editor was open
+        self.keys = KeysControl(root)
+        self.key_sheet = self.keys.sheet
+        self.keys.sheet_shown.connect(self._on_keys_shown)
+        self.keys.idle.connect(self._quit_once_idle)
+        self.new_key_pair.triggered.connect(lambda: self._open_new_key_pair(self.keys_button))
+        self.get_public_key_back.triggered.connect(
+            lambda: self.keys.open_get_back(self.keys_button)
+        )
+        make = self.reveal_page.make_key_pair
+        make.clicked.connect(lambda: self._open_new_key_pair(make))
+        self._pending_profile: Path | None = None  # opened while a sheet covered the window
         # The Options whose sheet the editor covers, if any, and what takes the focus back.
         self._editor_return: tuple[OptionsControl | None, QWidget] | None = None
         self.parameter_editor.closed.connect(self._on_parameters_edited)
@@ -150,10 +177,35 @@ class MainWindow(QMainWindow):
         quit_action.triggered.connect(self.close)
         self.addAction(quit_action)
 
+    def _keys_button(self) -> QPushButton:
+        """The Keys menu, in both modes: a new key pair, or a public key got back."""
+        button = QPushButton(KEYS)
+        button.setObjectName("keysButton")
+        button.setIcon(theme.icon("identification-card", theme.NEUTRAL_400))
+        button.setIconSize(QSize(_KEYS_ICON_SIZE, _KEYS_ICON_SIZE))
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.keys_menu = QMenu(button)
+        self.keys_menu.setObjectName("keysMenu")
+        # Rounded like the popovers: the menu's square window must not show behind its corners.
+        self.keys_menu.setWindowFlags(
+            self.keys_menu.windowFlags()
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.NoDropShadowWindowHint
+        )
+        self.keys_menu.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        icon = theme.icon("plus-circle", theme.ACCENT)
+        self.new_key_pair = self.keys_menu.addAction(icon, NEW_KEY_PAIR)
+        icon = theme.icon("identification-card", theme.ACCENT)
+        self.get_public_key_back = self.keys_menu.addAction(icon, GET_PUBLIC_KEY_BACK)
+        button.setMenu(self.keys_menu)
+
+        return button
+
     def open_profile(self, path: Path) -> None:
         """A profile opened with the app: Reveal in Research mode, with the profile loaded.
-        While the parameter editor covers the window, it waits for the editor to close."""
-        if self.parameter_editor.isVisible():
+        While the parameter editor or the Keys sheet covers the window, it waits for it to
+        close."""
+        if self.parameter_editor.isVisible() or self.key_sheet.isVisible():
             self._pending_profile = path
 
             return
@@ -215,6 +267,18 @@ class MainWindow(QMainWindow):
         self.parameter_editor.setGeometry(self._root.rect())
         self.parameter_editor.show_for(page.parameter_scope())
 
+    def _open_new_key_pair(self, opener: QWidget) -> None:
+        """The private key's passphrase needs the strength a password needs to hide: the Hide
+        page's Research parameters set it (``crypto.minpw``)."""
+        options = self.hide_page.options()
+        self.keys.open_new(opener, is_research=options.is_research, settings=options.settings)
+
+    def _on_keys_shown(self, is_shown: bool) -> None:
+        self._set_covered(is_covered=is_shown)
+
+        if not is_shown:
+            self._open_pending_profile()
+
     def _show_banner(self) -> None:
         """Research mode's banner on both pages, and under it its extensions' failures."""
         is_research = self.research_switch.isChecked()
@@ -237,6 +301,9 @@ class MainWindow(QMainWindow):
         if settings != page.parameter_scope().settings:
             page.set_settings(settings)
 
+        self._open_pending_profile()
+
+    def _open_pending_profile(self) -> None:
         pending, self._pending_profile = self._pending_profile, None
 
         if pending is not None:
@@ -247,17 +314,27 @@ class MainWindow(QMainWindow):
         for widget in (self.mode, self.research_switch, self.pages):
             widget.setEnabled(not is_covered)
 
+        self._enable_keys()
+
+    def _enable_keys(self) -> None:
+        """The Keys sheet would cover a working page's Cancel: Keys waits for the work, and
+        for a sheet over the window."""
+        is_working = any(page.footer.is_working for page in self._form_pages())
+        self.keys_button.setEnabled(self.mode.isEnabled() and not is_working)
+
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 (Qt override)
         """Every job is cancelled: one left running would write its output after the window
         has gone. A job stops only at its next step, seconds away on a large picture, so
         while one runs the window hides and the app quits once the last one has ended. An
-        unlocked private key is forgotten first."""
+        unlocked private key, and what the Keys sheet holds, are forgotten first."""
         self.reveal_page.forget_private_key()
+        self.keys.forget()
+        self.keys.cancel_tasks()
 
         for page in self._form_pages():
             page.cancel_tasks()
 
-        if not any(page.has_tasks() for page in self._form_pages()):
+        if not self._has_tasks():
             super().closeEvent(event)
 
             return
@@ -266,8 +343,11 @@ class MainWindow(QMainWindow):
         self.hide()
         self._quits_when_idle = True
 
+    def _has_tasks(self) -> bool:
+        return self.keys.has_tasks() or any(page.has_tasks() for page in self._form_pages())
+
     def _quit_once_idle(self) -> None:
-        if self._quits_when_idle and not any(page.has_tasks() for page in self._form_pages()):
+        if self._quits_when_idle and not self._has_tasks():
             QApplication.quit()
 
     # — size —
@@ -317,6 +397,7 @@ class MainWindow(QMainWindow):
         super().resizeEvent(event)
         self.drop_overlay.setGeometry(self._root.rect())
         self.parameter_editor.setGeometry(self._root.rect())
+        self.key_sheet.setGeometry(self._root.rect())
 
         for control in self._option_controls():
             control.sheet.setGeometry(self._root.rect())
@@ -396,5 +477,6 @@ class MainWindow(QMainWindow):
             self.hide_page.footer.is_working
             or self.reveal_page.footer.is_working
             or self.parameter_editor.isVisible()
+            or self.key_sheet.isVisible()
             or any(control.sheet.isVisible() for control in self._option_controls())
         )

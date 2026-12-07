@@ -344,6 +344,33 @@ before anything else is tried, with *Couldn't unlock* and the key file's name, a
 stays locked. A payload found but damaged says *Hidden data is truncated.* instead. Any
 other failure, such as a file of that name already in the folder, shows in the footer.
 
+**Keys**
+
+The *Keys* menu in the header, in both modes, opens the Keys sheet over the window. *Make a
+key pair…* in the empty private key chip on Reveal opens it too.
+
+- **New key pair…** makes your [key pair](#public-keys). Type the passphrase for the private
+  key twice, side by side. The dice button suggests one, and the label under both fields
+  works as for a password: the passphrase must be as strong as a password in the mode, Very
+  strong in Standard mode and what Hide's *Minimum password strength* parameter sets in
+  Research mode. Nobody can recover it. *Create…* asks where to save the private key
+  (`my-key.cskey` in your Documents folder is suggested) and never replaces a file: a name
+  that is taken is refused, and *Create…* asks again. Making the key takes a moment, and
+  the sheet can't be closed meanwhile.
+
+  The sheet then says where the private key was saved, with *Show in Finder*, and shows
+  your public key: its fingerprint, to read to the people who send you files, and its text,
+  cut in the middle. *Copy* puts the whole key on the clipboard, the only thing the app
+  ever copies. *Save .cspub…* saves it as a file, suggesting the private key's name, and
+  never replaces a file either. Lose the private key file or its passphrase, and nobody can
+  open the files sent to you.
+- **Get a public key back…** is for a lost `.cspub` file: open your `.cskey` file, type its
+  passphrase and click *Unlock*. The same card shows the public key, with *Copy* and *Save
+  .cspub…*. A wrong passphrase says so, as on Reveal. The private key is used for its
+  public key alone, and isn't kept.
+
+Done, Cancel or Esc close the sheet, which forgets the passphrases and the keys it showed.
+
 **Options**
 
 The line under the steps shows the value of every other option as a token, such as *LSB*,
@@ -548,7 +575,8 @@ A file can be hidden for one person's public key instead of a password. Only the
 the matching private key can reveal it, so nobody has to pass a password around. The
 [security model](security.md#public-keys) says what this protects and what it doesn't.
 
-**Make a key pair** once, as the person who will receive files:
+**Make a key pair** once, as the person who will receive files: in the app with *Keys* →
+*New key pair…* (see [Desktop app](#desktop-app)), or with
 `ciphst keygen me.cskey --public me.cspub` (see [`keygen`](#keygen)).
 
 - `me.cskey` is your **private key**. It is locked with the passphrase you type twice, which
@@ -556,16 +584,17 @@ the matching private key can reveal it, so nobody has to pass a password around.
   one.
 - `me.cspub` holds your **public key**, one line of text that starts with `ciphst1`. The
   same line is printed, so you can also paste it. If you lose it, `ciphst pubkey me.cskey`
-  prints it again.
+  prints it again, and the app's *Keys* → *Get a public key back…* shows it.
 
 **Share the public key** with anyone who should send you files: by email, in a chat or on a
 web page. It is no secret.
 
-**Check the fingerprint.** `keygen` prints a fingerprint of five groups of four hex digits,
-such as `BD8B C23E CB17 E11E E4B1`, and `hide -r` prints the fingerprint of the key it hides
-for. Before the first file, compare the two with the sender, in person or by phone.
-Whoever swaps the public key on its way to the sender can read every file hidden for it,
-and a matching fingerprint shows that the key is really yours.
+**Check the fingerprint.** `keygen` and the app's Keys sheet show a fingerprint of five
+groups of four hex digits, such as `BD8B C23E CB17 E11E E4B1`, and `hide -r` and the app's
+public key chip show the fingerprint of the key a file is hidden for. Before the first
+file, compare the two with the sender, in person or by phone. Whoever swaps the public key
+on its way to the sender can read every file hidden for it, and a matching fingerprint
+shows that the key is really yours.
 
 **Hide for someone** in the app with *One person, by their public key* under *Who can open
 it* (see [Desktop app](#desktop-app)), or with `-r` and their public key, as text or as

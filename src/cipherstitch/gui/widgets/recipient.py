@@ -38,13 +38,18 @@ _POST_QUANTUM_HEAD = 14  # "ciphstpq1" and 5
 _TAIL = 6
 
 
-def pasted_source(key: service.PublicKey) -> str:
-    """Where a pasted key came from, as its chip says: ``pasted ciphst1vwfe2…0dxh47``. A key's
-    text never sets a width, so it is cut in code."""
+def elided_key(key: service.PublicKey) -> str:
+    """``key``'s text cut to its head and tail, ``ciphst1vwfe2…0dxh47``: a key's text never
+    sets a width (about 2,000 characters for a post-quantum key), so it is cut in code."""
     text = key.text
     head = _POST_QUANTUM_HEAD if key.kind is service.KeyKind.POST_QUANTUM else _HEAD
 
-    return f"pasted {text[:head]}…{text[-_TAIL:]}"
+    return f"{text[:head]}…{text[-_TAIL:]}"
+
+
+def pasted_source(key: service.PublicKey) -> str:
+    """Where a pasted key came from, as its chip says: ``pasted ciphst1vwfe2…0dxh47``."""
+    return f"pasted {elided_key(key)}"
 
 
 def spelled(fingerprint: str) -> str:

@@ -50,6 +50,7 @@ class _StatusLabel(QLabel):
 class Footer(QWidget):
     cancel_requested = Signal()
     show_in_folder_requested = Signal()
+    working_changed = Signal(bool)  # the step, progress and Cancel show, or the idle row again
 
     def __init__(self, action_text: str, action_icon: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -160,6 +161,7 @@ class Footer(QWidget):
         self.step_label.clear()
         self.step_count.clear()
         self._pages.setCurrentIndex(_WORKING)
+        self.working_changed.emit(True)
 
     def show_step(self, index: int, count: int, text: str) -> None:
         self.step_label.setText(text)
@@ -169,6 +171,7 @@ class Footer(QWidget):
     def stop_working(self) -> None:
         self.progress.setValue(_PROGRESS_SCALE)
         self._pages.setCurrentIndex(_IDLE)
+        self.working_changed.emit(False)
 
     @property
     def is_working(self) -> bool:

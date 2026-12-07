@@ -144,9 +144,10 @@ def weak_password(minimum: int, *, is_research: bool, what: str = "password") ->
     return f"{needs} a {strength} {what}. Try a few uncommon words or a longer random string"
 
 
-def password_minimum(minimum: int, *, is_research: bool) -> str:
-    """Why a password must be ``minimum`` (a zxcvbn score) or stronger, for the app's tooltip
-    over the password's warning and meter. Empty when there is no minimum."""
+def password_minimum(minimum: int, *, is_research: bool, what: str = "password") -> str:
+    """Why a password (or ``what`` else, a private key's passphrase) must be ``minimum`` (a
+    zxcvbn score) or stronger, for the app's tooltip over its meter. Empty when there is no
+    minimum."""
     if not minimum:
         return ""
 
@@ -155,13 +156,13 @@ def password_minimum(minimum: int, *, is_research: bool) -> str:
 
     if is_research:
         return (
-            f"The Research parameters require a {strength} password, {guesses}. The Minimum "
+            f"The Research parameters require a {strength} {what}, {guesses}. The Minimum "
             "password strength parameter (crypto.minpw) sets it."
         )
 
     return (
-        f"Standard mode requires a {strength} password, {guesses}. Anyone who has the file "
-        "can try passwords offline for years. Research mode sets its own minimum."
+        f"Standard mode requires a {strength} {what}, {guesses}. Anyone who has the file "
+        f"can try {what}s offline for years. Research mode sets its own minimum."
     )
 
 

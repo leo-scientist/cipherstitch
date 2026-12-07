@@ -340,11 +340,15 @@ Every error derives from `CipherStitchError`:
   `service.ResearchReveal`. With *My private key* the Reveal page's job unlocks the key file
   on the worker as its first step (`pages/reveal_secret.KeyReveal`, through
   `service.unlock_private_key`), then calls `service.reveal(private_key=)` with the key,
-  which the page keeps in memory for the next reveals. Each page's *Edit…* opens
-  `widgets/parameter_editor.ParameterEditor` on the page's `parameter_scope()`, a sheet
-  over the window built from the registry alone (one `widgets/parameter_rows.ParamRow` per
-  parameter, controls by type). Closing it hands the settings to that page's
-  `set_settings`: each page keeps its own. A value `Settings` refuses never gets in.
+  which the page keeps in memory for the next reveals. The header's *Keys* menu opens the
+  Keys sheet (`widgets/key_sheet.py`, with the public key's card in `widgets/key_card.py`),
+  whose controller (`pages/keys_control.py`) asks where to save and runs
+  `service.new_private_key` or `service.unlock_private_key` on the worker. Each page's
+  *Edit…* opens `widgets/parameter_editor.ParameterEditor` on the page's
+  `parameter_scope()`, a sheet over the window built from the registry alone (one
+  `widgets/parameter_rows.ParamRow` per parameter, controls by type). Closing it hands the
+  settings to that page's `set_settings`: each page keeps its own. A value `Settings`
+  refuses never gets in.
 - Profiles: the Parameters row's *Load profile…* reads one through `gui/profiles.py`
   (file dialogs and the eight used lately, kept for the session) and emits it for its page
   to apply. The editor's *Export…* writes one, and its menu offers the ones used lately.

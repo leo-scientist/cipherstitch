@@ -8,7 +8,7 @@ from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from cipherstitch.gui import theme
-from cipherstitch.gui.widgets.common import icon_label, label, plain_label
+from cipherstitch.gui.widgets.common import icon_label, label, plain_label, set_icon
 
 _ICON_SIZE = 22
 
@@ -22,8 +22,8 @@ class Sheet(QFrame):
 
     def __init__(self, icon: str, title: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._sheet_icon = icon
-        self._sheet_title = title
+        self.symbol = icon_label(icon, theme.ACCENT, _ICON_SIZE)
+        self.heading = label(title, "sheetTitle")
         self._opener: QWidget | None = None
         self.subtitle = plain_label(role="muted")  # a file's name, an extension's method
         self.done = QPushButton("Done")
@@ -37,11 +37,11 @@ class Sheet(QFrame):
         text = QVBoxLayout(title)
         text.setContentsMargins(0, 0, 0, 0)
         text.setSpacing(0)
-        text.addWidget(label(self._sheet_title, "sheetTitle"))
+        text.addWidget(self.heading)
         text.addWidget(self.subtitle)
         top = QHBoxLayout()
         top.setSpacing(12)
-        top.addWidget(icon_label(self._sheet_icon, theme.ACCENT, _ICON_SIZE))
+        top.addWidget(self.symbol)
         top.addWidget(title, 1)
 
         for control in controls:
@@ -50,6 +50,11 @@ class Sheet(QFrame):
         top.addWidget(self.done)
 
         return top
+
+    def set_heading(self, icon: str, title: str) -> None:
+        """A sheet whose title follows what it shows (the Keys sheet's)."""
+        set_icon(self.symbol, icon, theme.ACCENT, _ICON_SIZE)
+        self.heading.setText(title)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 (Qt override)
         """Esc closes the sheet: focus is inside it, so the key reaches it from any row."""

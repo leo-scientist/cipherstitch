@@ -1493,7 +1493,7 @@ def test_hide_needs_the_password_repeated(
     assert hide.footer.status_text.text() == "Enter the password twice"
     hide.password.repeat_edit.setText("Correct-Horse-43!")
     assert hide.footer.status_text.text() == "Enter the password twice"
-    assert hide.password.strength_label.text() == MISMATCH
+    assert hide.password.strength_label.text() == MISMATCH.format(noun="password")
     assert hide.password.repeat_edit.property("error") is True
     assert not hide.footer.primary.isEnabled()
     hide.password.repeat_edit.setText(STRONG)
@@ -1612,18 +1612,23 @@ def test_icon_only_buttons_say_what_they_do(window: MainWindow) -> None:
     suggest = window.hide_page.password.suggest_action
 
     # Both folders, the Hide keyfile's new and clear, the Reveal's clear, the payload's remove,
-    # the public key's clear, the private key's (locked and unlocked) and both pages' option
-    # popovers' close.
-    assert len(buttons) == 11
+    # the public key's clear, the private key's (locked and unlocked) on Reveal and in the Keys
+    # sheet, and both pages' option popovers' close.
+    assert len(buttons) == 13
     assert all(b.toolTip() and b.accessibleName() == b.toolTip() for b in buttons)
     assert suggest.text() == suggest.toolTip() == "Suggest a passphrase"
 
     for edit in (window.hide_page.password.line_edit, window.reveal_page.password):
         assert edit.visibility_toggle.text() == edit.visibility_toggle.toolTip() == "Show password"
 
-    passphrase = window.reveal_page.private_key.passphrase.visibility_toggle
+    for phrase_edit in (
+        window.reveal_page.private_key.passphrase,
+        window.key_sheet.passphrase.line_edit,
+        window.key_sheet.private_key.passphrase,
+    ):
+        toggle = phrase_edit.visibility_toggle
 
-    assert passphrase.text() == passphrase.toolTip() == "Show passphrase"
+        assert toggle.text() == toggle.toolTip() == "Show passphrase"
 
     assert window.hide_page.cipher.accessibleName() == "AES-256-GCM"
 
@@ -1681,7 +1686,7 @@ def test_a_suggested_passphrase_fills_both_inputs_and_shows(window: MainWindow) 
 
     field.line_edit.setText(f"{suggestion}!")
 
-    assert field.strength_label.text() == MISMATCH
+    assert field.strength_label.text() == MISMATCH.format(noun="password")
 
     field.repeat_edit.setText(f"{suggestion}!")
 

@@ -213,6 +213,33 @@ QLabel[role="errorTitle"] { color: #d2cefd; font-size: 13px; }
 QFrame#researchBanner { background: #2b2741; border-radius: 8px; }
 QFrame#researchBanner QLabel { color: #d2cefd; font-size: 12px; }
 
+/* — keys: the Keys menu in the header, like the Research switch without the track; the Keys
+   sheet with its header on bg, its body on surface, and its card and inputs on bg — */
+QPushButton#keysButton {
+  background: transparent; border: 0; border-radius: 8px; padding: 6px 27px 6px 8px;
+  font-size: 13px; font-weight: 400;
+}
+QPushButton#keysButton:hover, QPushButton#keysButton:open { background: #292b31; }
+QPushButton#keysButton::menu-indicator {
+  image: url(@icons/caret-down-muted.svg); width: 11px; height: 11px;
+  subcontrol-origin: padding; subcontrol-position: right center; right: 8px;
+}
+QMenu#keysMenu { background: #232532; border: 1px solid #595d6c; border-radius: 14px; padding: 6px; }
+QMenu#keysMenu::item { padding: 8px 10px 8px 8px; border-radius: 6px; font-size: 13px; }
+QMenu#keysMenu::item:selected { background: #292b31; }
+QMenu#keysMenu::icon { padding-left: 10px; }
+QFrame#keySheet { background: #161826; }
+QFrame#keySheet QLabel[role="sheetTitle"] { font-size: 16px; }
+QWidget#keySheetBody { background: #232532; }
+QWidget#keySheetBody QLineEdit, QWidget#keySheetBody QFrame#fileChip { background: #161826; }
+QLabel[role="sheetIntro"] { color: #8a8b93; font-size: 13px; }
+QFrame#keyCard { background: #161826; border-radius: 14px; }
+QLabel[role="fingerprintLarge"] { font-family: "Menlo", "Consolas", monospace; font-size: 22px; color: #e9e9ed; }
+QLabel#keyText {
+  font-family: "Menlo", "Consolas", monospace; font-size: 12px; color: #b2b6ca;
+  background: #232532; border: 1px solid #383946; border-radius: 8px; padding: 7px 10px;
+}
+
 /* — keyboard focus on buttons: the inputs' focus colour on the border, no dotted frame. A button
    without a border, or with that border already (the primary one), shows its hover look or the
    colour in its text; a checked choice card, whose border has that colour, a lighter one. After
@@ -221,7 +248,7 @@ QPushButton:focus { outline: none; border-color: #9184d9; }
 QPushButton#pickerField:focus { border-color: #9184d9; }
 QPushButton[variant="primary"]:focus { background: #25253c; }
 QFrame#seg QPushButton:focus { background: #252734; }
-QPushButton#researchSwitch:focus { background: #292b31; }
+QPushButton#researchSwitch:focus, QPushButton#keysButton:focus { background: #292b31; }
 QPushButton#resetButton:focus { background: #252734; }
 QPushButton#toggleSwitch:focus { color: #9184d9; }
 QPushButton#dropCard:focus, QPushButton#popoverClose:focus, QPushButton#chipRemove:focus { border-color: #9184d9; }

@@ -12,3 +12,8 @@ def sentence(text: str) -> str:
 def cant_read(path: Path, error: OSError) -> str:
     """Why the file a field was given can't be read: gone, or unreadable."""
     return sentence(f"Can't read {path.name}: {error.strerror or type(error).__name__}")
+
+
+def cant_save(path: Path, error: OSError) -> str:
+    """Why a file couldn't be saved at ``path``: a folder that's gone, or not writable."""
+    return sentence(f"Can't save {path.name}: {error.strerror or type(error).__name__}")

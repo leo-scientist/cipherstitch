@@ -4,6 +4,7 @@ a Standard window that never loads them (docs/extensions.md)."""
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -16,7 +17,7 @@ from pytestqt.qtbot import QtBot
 
 from cipherstitch import catalog, extension_loader, service
 from cipherstitch.catalog import CarrierKind, CipherId, CipherKey, MethodId
-from cipherstitch.gui import profiles
+from cipherstitch.gui import file_dialogs, profiles
 from cipherstitch.gui.main_window import MainWindow
 from cipherstitch.gui.widgets.parameter_editor import CUSTOM
 from cipherstitch.gui.widgets.parameters import format_warning
@@ -559,6 +560,7 @@ def test_a_standard_window_never_loads_the_extensions(
     make_image: ImageFactory,
     dialogs: list[str],
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     hide, reveal = window.hide_page, window.reveal_page
     secret = tmp_path / "note.txt"
@@ -643,5 +645,31 @@ def test_a_standard_window_never_loads_the_extensions(
     reveal.footer.primary.click()
     qtbot.waitUntil(lambda: (tmp_path / "key-out-2" / secret.name).exists())
     qtbot.waitUntil(lambda: not reveal.footer.is_working)
+
+    # The Keys sheet: a new key pair, its public key saved, then got back from the private key.
+    made = tmp_path / "made.cskey"
+    chosen = iter([made, tmp_path / "made.cspub", made])
+    dialog = SimpleNamespace(
+        getSaveFileName=lambda *_args: (str(next(chosen)), ""),
+        getOpenFileName=lambda *_args: (str(next(chosen)), ""),
+    )
+    monkeypatch.setattr(file_dialogs, "QFileDialog", dialog)
+    sheet = window.key_sheet
+    window.new_key_pair.trigger()
+    sheet.passphrase.line_edit.setText(STRONG)
+    sheet.passphrase.repeat_edit.setText(STRONG)
+    sheet.primary.click()
+    qtbot.waitUntil(sheet.done.isVisible)
+    sheet.card.save_button.click()
+    sheet.done.click()
+    window.get_public_key_back.trigger()
+    sheet.private_key.open_button.click()
+    sheet.private_key.passphrase.setText(STRONG)
+    sheet.primary.click()
+    qtbot.waitUntil(sheet.done.isVisible)
+
+    assert service.read_public_key(tmp_path / "made.cspub") == sheet.card.key()
+
+    sheet.done.click()
 
     assert not window.extension_failures.isVisibleTo(window)

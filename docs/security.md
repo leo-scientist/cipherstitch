@@ -272,6 +272,10 @@ profile.
   keeps no list of keys or contacts. A private key the app has unlocked stays in memory, so
   that the next reveals don't ask for its passphrase again, until you clear it, choose
   *Password*, switch Research mode or close the window. The passphrase itself never stays.
+  The Keys sheet keeps the public key it shows, and the private key file chosen, only until
+  it closes, and a private key unlocked there serves for its public key alone.
+- **No clipboard.** The app puts nothing on the clipboard, except a public key when you
+  click *Copy* in the Keys sheet: a public key is no secret.
 - **No folder history.** Qt's file dialogs record the folder they last showed, and their
   history, in settings that every Qt app shares, and Qt has no option to turn that off.
   These are `~/Library/Preferences/com.qtproject.plist` on macOS, `~/.config/QtProject.conf`

@@ -137,10 +137,14 @@ def plain_tooltip(text: str) -> str:
 
 
 class ElidedLabel(QLabel):
-    """One line, cut with an ellipsis where it does not fit. ``text()`` stays whole."""
+    """One line, cut with an ellipsis where it does not fit: at the end, or where ``elide``
+    says (in the middle for a path, whose file name matters most). ``text()`` stays whole."""
 
-    def __init__(self, role: str | None = None) -> None:
+    def __init__(
+        self, role: str | None = None, elide: Qt.TextElideMode = Qt.TextElideMode.ElideRight
+    ) -> None:
         super().__init__()
+        self._elide = elide
 
         if role is not None:
             self.setProperty("role", role)
@@ -153,7 +157,7 @@ class ElidedLabel(QLabel):
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt override)
         rect = self.contentsRect()
-        text = self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, rect.width())
+        text = self.fontMetrics().elidedText(self.text(), self._elide, rect.width())
         self.style().drawItemText(
             QPainter(self),
             rect,

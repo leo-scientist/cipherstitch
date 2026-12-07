@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from cipherstitch import catalog, ciphers, service, standard
+from cipherstitch import catalog, ciphers, service
 from cipherstitch.catalog import CarrierKind, CipherId
 from cipherstitch.errors import CipherStitchError
 from cipherstitch.gui.file_dialogs import open_file_name
@@ -66,7 +66,6 @@ from cipherstitch.params import registry
 from cipherstitch.params.model import Cover, Group, Kind, Param, Value
 from cipherstitch.params.settings import STANDARD as STANDARD_SETTINGS
 from cipherstitch.params.settings import Settings
-from cipherstitch.password import STRENGTH_LABELS
 from cipherstitch.payload import HiddenFile
 from cipherstitch.sizes import format_size
 
@@ -312,10 +311,7 @@ class HidePage(OperationPage):
         names the key derivation the mode's settings use."""
         options = self.options()
         minimum = options.min_password_strength
-        name = STRENGTH_LABELS[minimum].lower()
-        needs = f"Needs {name}" if options.is_research else f"Standard needs {name}"
-        reason = standard.password_minimum(minimum, is_research=options.is_research)
-        self.password.set_min_strength(minimum, needs, reason)
+        self.password.require_mode_minimum(minimum, is_research=options.is_research)
         self.password.set_kdf_name(service.kdf_name(options.mode_settings))
 
     # — state —
