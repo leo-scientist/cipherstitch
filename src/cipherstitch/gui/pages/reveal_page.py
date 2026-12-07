@@ -615,12 +615,11 @@ class RevealPage(OperationPage):
         does a private key that didn't unlock. Any other failure goes to the footer. A key
         that unlocked stays unlocked, whatever the reveal found."""
         unlocking = self._take_unlocked_key()
-        key = self.private_key.key()
 
         if isinstance(error, UnlockError) and unlocking is not None:
             self._show_failure(unlock_failure(unlocking.path.name))
         elif isinstance(error, NoHiddenDataError) and self._used_key:
-            fingerprint = None if key is None else key.public_key().fingerprint
+            fingerprint = self.private_key.fingerprint()
             self._show_failure(key_failure(error, fingerprint, self._inputs[1]))
         elif isinstance(error, NoHiddenDataError):
             self._show_failure(failure(error, *self._inputs))

@@ -4,6 +4,8 @@ option's popover says about it, and the Options sheet's subtitle."""
 from dataclasses import dataclass
 from pathlib import Path
 
+from cipherstitch import service
+from cipherstitch.gui.messages import sentence
 from cipherstitch.gui.widgets.common import display_path
 from cipherstitch.gui.widgets.options import Token
 
@@ -24,6 +26,7 @@ ROW_LABELS = {  # the Options sheet's rows, in its order
 NO_OUTPUT = "Not chosen yet"
 NEXT_HIDE = "For the next hide"
 CLASSICAL_KEY_EXCHANGE = "Classical key exchange"
+HYBRID_KEY_EXCHANGE = "Hybrid post-quantum"
 NO_KEY_YET = "Chosen once their key is in."
 CLASSICAL_KEY = "Their key is classical, so classical it is."
 _STANDARD_METHOD_NOTE = (
@@ -52,6 +55,7 @@ class HideChoices:
     is_format_changed: bool  # one of them is a Format parameter, which Reveal needs too
     output: Path | None
     uses_key: bool = False  # for one person's public key: Key exchange instead of Keyfile
+    is_hybrid: bool = False  # the key exchange resolved is hybrid post-quantum
 
 
 def parameters_value(changed: int) -> str:
@@ -59,9 +63,23 @@ def parameters_value(changed: int) -> str:
     return f"{changed} changed" if changed else "Standard parameters"
 
 
-def key_exchange_note(*, has_key: bool) -> str:
-    """What the Key exchange row says: classical until phase 8's post-quantum keys."""
-    return CLASSICAL_KEY if has_key else NO_KEY_YET
+def key_exchange_note(options: service.HideOptions) -> str:
+    """What the Key exchange row says: the service's note, else that the key will decide
+    before one is in, or that a classical key stays classical in Standard mode. Without
+    ML-KEM, a PQ-ready key in Research mode gets the reason Hybrid is off, which nothing else
+    on screen says but a tooltip."""
+    key = options.recipient
+
+    if key is None:
+        return NO_KEY_YET
+
+    if options.is_research and key.kind is service.KeyKind.POST_QUANTUM:
+        reason = service.post_quantum_reason(is_research=True)
+
+        if reason is not None:
+            return sentence(reason)
+
+    return service.key_exchange_note(options) or CLASSICAL_KEY
 
 
 def hide_tokens(choices: HideChoices) -> list[Token]:
@@ -75,7 +93,8 @@ def hide_tokens(choices: HideChoices) -> list[Token]:
     ]
 
     if choices.uses_key:
-        tokens.append(Token(KEY_EXCHANGE, "atom", CLASSICAL_KEY_EXCHANGE, "Key exchange"))
+        exchange = HYBRID_KEY_EXCHANGE if choices.is_hybrid else CLASSICAL_KEY_EXCHANGE
+        tokens.append(Token(KEY_EXCHANGE, "atom", exchange, "Key exchange", choices.is_hybrid))
     elif choices.is_encrypted:
         tokens.append(
             Token(KEYFILE, "key", "Keyfile" if choices.has_keyfile else "No keyfile", "Keyfile")

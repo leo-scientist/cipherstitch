@@ -117,15 +117,11 @@ class KeysControl(QObject):
 
             return
 
-        is_research, settings = self._is_research, self._settings
+        is_research, settings, kind = self._is_research, self._settings, self.sheet.key_kind()
 
         def create(passphrase: str) -> service.PublicKey:
             key = service.new_private_key(
-                path,
-                passphrase,
-                is_research=is_research,
-                settings=settings,
-                kind=service.KeyKind.CLASSICAL,
+                path, passphrase, is_research=is_research, settings=settings, kind=kind
             )
 
             return key.public_key()  # the private key itself never leaves the worker

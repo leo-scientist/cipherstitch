@@ -302,19 +302,23 @@ action can't run yet.
      and a key with a typo or a missing part says that its checksum doesn't match. Check the
      fingerprint with them, in person or by phone, before the first file (see [Public
      keys](#public-keys)). The button on the chip clears the key. No password is needed, and
-     only their private key reveals the file.
+     only their private key reveals the file. A key with a post-quantum part gets the tag
+     *PQ-ready* (see [Post-quantum keys](#post-quantum-keys)).
    - With *No encryption* (Research mode only) the cards give way to a line that says anyone
      who finds the payload can open it.
 
 Under the carrier, the capacity bar shows how much room the payload takes, overhead
 included. In Standard mode it reads like *24.6 KiB of 31.5 KiB safe size*: the safe size is
 the size advised for the carrier, which the bar marks and hatches past. In Research mode the
-limit is the whole capacity. Lines under the bar say when a choice makes the payload easier
-to detect. That happens, for example, with a payload larger than the advised size, with LSB
-on a JPEG cover or on one so flat that some changes may land in flat colour, or with a
-document method that anyone can see by inspecting the file. In Standard mode a payload over
-the advised size can't be hidden, and the line says how much fits. The other lines are only
-advice, and hiding still works (see [Staying inconspicuous](security.md#staying-inconspicuous)).
+limit is the whole capacity. With hybrid post-quantum key exchange the bar stripes the
+post-quantum part from its left end, and the line adds *(1.2 KiB post-quantum)*. Lines under
+the bar say when a choice makes the payload easier to detect. That happens, for example,
+with a payload larger than the advised size, with LSB on a JPEG cover or on one so flat that
+some changes may land in flat colour, with a document method that anyone can see by
+inspecting the file, or with a post-quantum part that takes over a quarter of what a small
+carrier holds. In Standard mode a payload over the advised size can't be hidden, and the
+line says how much fits. The other lines are only advice, and hiding still works (see
+[Staying inconspicuous](security.md#staying-inconspicuous)).
 
 The footer says what is missing, in this order: *Choose what to hide*, *Choose a file to
 hide it in*, *Too big for this carrier*, then *Choose a stronger password* and *Enter the
@@ -336,19 +340,20 @@ systems).
      *Open…* for your `.cskey` file, or drop it on the window, and type its passphrase. A
      file that can't be a private key, such as a photo or a `.cspub` file, is refused at
      once. Reveal unlocks the key as its first step, *Unlocking the private key*, then
-     reveals with it. Once unlocked, the chip shows the key's fingerprint and the passphrase
-     field goes away, so the next files don't ask for it again. The unlocked key stays in
+     reveals with it. Once unlocked, the chip shows the key's fingerprint (with the
+     *PQ-ready* tag for a key with a post-quantum part) and the passphrase field goes away,
+     so the next files don't ask for it again. The unlocked key stays in
      memory only, until you click the chip's clear button, choose *Password*, switch
      Research mode or close the window. Choosing *Password* keeps the key file, locked.
 
-In Standard mode Reveal tries every method and cipher the file type can hold, at
-Standard's values, except the Experimental methods. The footer says *Choose the file to
-reveal*, with your private key *Open your private key* and *Enter the passphrase of your
-private key*, then *Ready*, and *Revealed* once the result card shows. The card shows the
-revealed file, *integrity verified* for encrypted payloads, *classical key exchange* for a
-file hidden for a public key, and a button that shows it in Finder. When a password was
-typed or a private key used but the payload was not encrypted, a warning under the card
-says that nothing proves who hid the file or that it is unchanged.
+In Standard mode Reveal tries every method and cipher the file type can hold, at Standard's
+values, except the Experimental methods. The footer says *Choose the file to reveal*, with
+your private key *Open your private key* and *Enter the passphrase of your private key*,
+then *Ready*, and *Revealed* once the result card shows. The card shows the revealed file,
+*integrity verified* for encrypted payloads, *classical key exchange* or *hybrid
+post-quantum* for a file hidden for a public key, and a button that shows it in Finder. When
+a password was typed or a private key used but the payload was not encrypted, a warning
+under the card says that nothing proves who hid the file or that it is unchanged.
 
 When nothing is revealed, one block under the password says *Nothing found with this
 password.* whatever the cause, since CipherStitch can't tell a wrong password from a
@@ -373,7 +378,10 @@ key pair…* in the empty private key chip on Reveal opens it too.
   Research mode. Nobody can recover it. *Create…* asks where to save the private key
   (`my-key.cskey` in your Documents folder is suggested) and never replaces a file: a name
   that is taken is refused, and *Create…* asks again. Making the key takes a moment, and
-  the sheet can't be closed meanwhile.
+  the sheet can't be closed meanwhile. In Research mode the sheet first asks for the
+  *Kind*: *Classical*, about 75 characters, or *PQ-ready*, which adds a post-quantum part
+  and is about 2,000 characters long (see [Post-quantum keys](#post-quantum-keys)). It is
+  *Classical* each time the sheet opens.
 
   The sheet then says where the private key was saved, with *Show in Finder*, and shows
   your public key: its fingerprint, to read to the people who send you files, and its text,
@@ -414,8 +422,13 @@ On Hide:
 - **Keyfile**, while encrypting with a password: optional. Click the chip to choose a file,
   or make a new one with the plus button. Revealing then needs the same file (see
   [Keyfiles](security.md#keyfiles)).
-- **Key exchange**, in place of the keyfile for a public key: *Classical key exchange*, the
-  X25519 exchange every public key has.
+- **Key exchange**, in place of the keyfile for a public key: *Classical*, the X25519
+  exchange every public key has, or *Hybrid post-quantum* (Experimental) for a PQ-ready key
+  in Research mode, where it is the default each time a key is chosen or Research mode is
+  turned on. The token reads *Classical key exchange* or *Hybrid post-quantum*, tinted. The
+  line under the choice says what it uses and adds. In Standard mode, for a classical key,
+  or without ML-KEM, *Hybrid post-quantum* is greyed out, and hovering over it says why
+  (see [Post-quantum keys](#post-quantum-keys)).
 - **Research parameters**, in Research mode only (see below).
 - **Save as:** by default the cover's own name in your Pictures, Music or Documents folder,
   with `-2`, `-3` and so on when that name is taken. CipherStitch never replaces a file. The
@@ -664,16 +677,17 @@ hidden that way stays unreadable as long as either one holds. The way they are j
 drafts, which is why they are in Research mode only. The
 [security model](security.md#post-quantum-keys) says what this protects and what it doesn't.
 
-**Make a PQ-ready key** with `--pq` and `--research`. Its public key starts with
-`ciphstpq1` and is about 2000 characters long. The private key file is the same as a
-classical one's.
+**Make a PQ-ready key** with `--pq` and `--research`, or in the app's Keys sheet in
+Research mode with *Kind: PQ-ready*. Its public key starts with `ciphstpq1` and is about
+2000 characters long. The private key file is the same as a classical one's.
 
 ```bash
 ciphst keygen me.cskey --public me.cspub --research --pq
 ```
 
 **Hide for a PQ-ready key** in Research mode, and hybrid post-quantum key exchange is the
-default. The command says which key exchange it used:
+default. In the app, the *Key exchange* option shows it, and *Classical* can be chosen
+instead (see [Desktop app](#desktop-app)). The command says which key exchange it used:
 
 ```text
 $ ciphst hide photo.png report.pdf -o photo-2.png -r anna.cspub --research
@@ -692,9 +706,9 @@ Hidden report.pdf in photo-2.png
   large with the post-quantum part fails as any payload too large does, and
   `ciphst capacity --research` shows the room.
 - In Standard mode a PQ-ready key works as a classical key, through its classical part, and
-  the command says so: `Key exchange: classical. Their key is PQ-ready, but Standard uses
-  its classical part. Turn Research on to try the post-quantum part.` Standard mode refuses
-  `--pq`, with a hint to add `--research`.
+  the command and the app's *Key exchange* option say so: `Key exchange: classical. Their
+  key is PQ-ready, but Standard uses its classical part. Turn Research on to try the
+  post-quantum part.` Standard mode refuses `--pq`, with a hint to add `--research`.
 
 **Reveal** as with any private key, `-k me.cskey`, in either mode: the reveal tries both key
 exchanges a PQ-ready key allows, so it doesn't matter which one the sender used.
@@ -703,7 +717,10 @@ Post-quantum key exchange needs ML-KEM, which the `cryptography` package has whe
 built with OpenSSL 3.5 or later, as its published wheels are. Without it, a PQ-ready key
 still works through its classical part, and `keygen --pq`, `hide --pq` and Research mode's
 default for a PQ-ready key fail with `Post-quantum encryption needs ML-KEM, …`. Add
-`--classical` to hide for the key's classical part.
+`--classical` to hide for the key's classical part. The app greys out *Hybrid
+post-quantum* and *Kind: PQ-ready* with that reason, and hides classically. An unlocked
+PQ-ready private key then shows no fingerprint, since its fingerprint covers the
+post-quantum part.
 
 ## Profiles
 

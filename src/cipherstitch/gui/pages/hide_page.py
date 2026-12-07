@@ -30,12 +30,7 @@ from cipherstitch.gui.pages.base import (
     unreadable_file,
 )
 from cipherstitch.gui.pages.hide_carrier import HideCarrier
-from cipherstitch.gui.pages.hide_options import (
-    HideChoices,
-    hide_notes,
-    hide_tokens,
-    key_exchange_note,
-)
+from cipherstitch.gui.pages.hide_options import HideChoices, hide_notes, hide_tokens
 from cipherstitch.gui.pages.hide_output import HideOutput
 from cipherstitch.gui.pages.hide_secret import HideSecret
 from cipherstitch.gui.pages.hide_status import (
@@ -211,6 +206,7 @@ class HidePage(OperationPage):
         self.password.repeat_edit.textChanged.connect(self._refresh)
         self.lock.changed.connect(self._on_lock)
         self.recipient.changed.connect(self._refresh)
+        self._secret.exchange.changed.connect(self._refresh)
         self.keyfile.changed.connect(self._refresh)
         # A file refused in a popover's row: the popover shows the reason in place
         self.keyfile.problem_shown.connect(
@@ -288,6 +284,7 @@ class HidePage(OperationPage):
         method that can run, the default cipher. Switching to Research keeps every choice."""
         self._is_research = is_research
         self.close_options()
+        self._secret.reset_key_exchange()  # Hybrid again for a PQ-ready key in Research mode
         self._require_password_strength()
         self._forget_other_carrier()
         offered = service.mode_ciphers(is_research=is_research)
@@ -321,8 +318,8 @@ class HidePage(OperationPage):
         return self._carrier.path
 
     def options(self) -> service.HideOptions:
-        """A password and a keyfile, or their public key: never both. The other side's input
-        stays in its field, unused. The key exchange is the classical one the Options show."""
+        """A password and a keyfile, or their public key and the key exchange chosen: never
+        both. The other side's input stays in its field, unused."""
         is_encrypted = self.cipher.cipher().id != CipherId.NONE
         uses_key = self._secret.uses_key(is_encrypted=is_encrypted)
         uses_password = is_encrypted and not uses_key
@@ -338,7 +335,7 @@ class HidePage(OperationPage):
             settings=self._settings,
             keyfile=self.keyfile.path() if uses_password else None,
             recipient=key,
-            post_quantum=None if key is None else False,
+            post_quantum=self._secret.post_quantum(key, is_research=self._is_research),
         )
 
     def _payload(self) -> tuple[str, int] | None:
@@ -562,9 +559,9 @@ class HidePage(OperationPage):
             is_format_changed=any(param.kind is Kind.FORMAT for param, _value in changed),
             output=self._destination.path,
             uses_key=self._secret.uses_key(is_encrypted=options.is_encrypted),
+            is_hybrid=options.key_exchange is service.KeyExchange.POST_QUANTUM,
         )
-        has_key = options.recipient is not None
-        self._secret.key_exchange_note.setText(key_exchange_note(has_key=has_key))
+        self._secret.show_key_exchange(options)
         self.option_control.show_tokens(hide_tokens(choices), hide_notes(choices))
 
     def _options_subtitle(self) -> str:
@@ -619,12 +616,14 @@ class HidePage(OperationPage):
 
             return None
 
+        resolved = options.key_exchange  # its post-quantum part is striped on the bar
         self.capacity.show_estimate(
             estimate.required if size else 0,
             estimate.available,
             is_conspicuous=bool(size) and service.is_conspicuous(estimate),
             limit=estimate.limit,
             advised=estimate.advised,
+            post_quantum=0 if resolved is None else resolved.kem_size,
         )
 
         return estimate if size else None

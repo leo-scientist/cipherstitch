@@ -222,6 +222,30 @@ def test_public_key_file_names_and_problems_show_as_written(
     assert _rich_labels(window) == []
 
 
+def test_a_hybrid_hide_shows_file_names_as_written(
+    window: MainWindow, make_image: ImageFactory, tmp_path: Path
+) -> None:
+    """A PQ-ready key in Research mode: the chip, the Key exchange row, the meter's caption
+    with the post-quantum part, the size advice and the Options sheet's subtitle."""
+    hide = window.hide_page
+    payload = tmp_path / f"{MARKUP}note.txt"
+    payload.write_bytes(b"meet at noon")
+    hide.set_payload_file(payload)
+    hide.set_carrier_file(make_image(f"{MARKUP}cover.png"))
+    hide.lock.button("key").click()
+    path = tmp_path / f"{MARKUP}anna.cspub"
+    key = keys.PrivateKey(keys.Kind.POST_QUANTUM, bytes(range(32))).public_key()
+    service.save_public_key(path, key)
+    hide.set_public_key_file(path)
+    hide.option_control.line.all_options.click()
+
+    assert hide.options().key_exchange is service.KeyExchange.POST_QUANTUM
+    assert "post-quantum" in hide.capacity.used.text()
+    assert any(line.startswith("The post-quantum part") for line in hide.advice.messages())
+    assert hide.option_control.sheet.subtitle.text().startswith(f"{MARKUP}cover.png → ")
+    assert _rich_labels(window) == []
+
+
 def test_private_key_file_names_and_problems_show_as_written(
     window: MainWindow, tmp_path: Path
 ) -> None:

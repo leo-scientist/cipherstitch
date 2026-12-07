@@ -10,14 +10,14 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from cipherstitch import service
-from cipherstitch.errors import CipherStitchError
+from cipherstitch.errors import CipherStitchError, NotAvailableError
 from cipherstitch.gui import theme
 from cipherstitch.gui.file_dialogs import open_file_name
 from cipherstitch.gui.messages import cant_read, sentence
 from cipherstitch.gui.widgets.common import display_path, icon_label, label
 from cipherstitch.gui.widgets.file_chip import FileChip
 from cipherstitch.gui.widgets.password import PasswordEdit
-from cipherstitch.gui.widgets.recipient import KeyChip
+from cipherstitch.gui.widgets.recipient import OWN_PQ_READY_TIP, KeyChip
 from cipherstitch.gui.widgets.warning_list import WarningList
 
 PRIVATE_KEY_SUFFIX = ".cskey"
@@ -49,7 +49,7 @@ class PrivateKeyField(QWidget):
         self.locked_chip = FileChip(remove_text=CLEAR, elides_meta=True)  # names a folder
         self.passphrase = PasswordEdit(PHRASE_FIELD, noun="passphrase")
         self.passphrase.setAccessibleName(PHRASE_FIELD)
-        self.unlocked_chip = KeyChip(TITLE, CLEAR, icon="lock-key-open")
+        self.unlocked_chip = KeyChip(TITLE, CLEAR, pq_tip=OWN_PQ_READY_TIP, icon="lock-key-open")
         self.unlocked_chip.setProperty("unlocked", True)  # the accent border
         self.problem = WarningList(icon="x-circle", top_margin=0)  # names the file
 
@@ -94,6 +94,13 @@ class PrivateKeyField(QWidget):
     def path(self) -> Path | None:
         """The key file chosen, locked or unlocked."""
         return self._path
+
+    def fingerprint(self) -> str | None:
+        """The unlocked key's fingerprint; none while locked, or for a PQ-ready key without
+        ML-KEM (see :meth:`KeyChip.show_kind`)."""
+        public = None if self._key is None else _public_key(self._key)
+
+        return None if public is None else public.fingerprint
 
     def key(self) -> service.PrivateKey | None:
         """The key, once a reveal has unlocked it."""
@@ -193,5 +200,21 @@ class PrivateKeyField(QWidget):
         if key is None:
             meta = f"{path.name} · {display_path(path.parent)} · locked"
             self.locked_chip.set_file("keyhole", TITLE, meta)
+
+            return
+
+        public, source = _public_key(key), f"{path.name} · unlocked"
+
+        if public is None:
+            self.unlocked_chip.show_kind(key.kind, source)
         else:
-            self.unlocked_chip.show_key(key.public_key(), f"{path.name} · unlocked")
+            self.unlocked_chip.show_key(public, source)
+
+
+def _public_key(key: service.PrivateKey) -> service.PublicKey | None:
+    """``key``'s public key, none for a PQ-ready key on a build without ML-KEM: it still
+    reveals classical frames there, so it unlocks and stays unlocked."""
+    try:
+        return key.public_key()
+    except NotAvailableError:
+        return None

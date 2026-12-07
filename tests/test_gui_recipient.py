@@ -27,6 +27,7 @@ from cipherstitch.gui.widgets.recipient import (
     DAMAGED,
     HELP,
     NOT_A_KEY,
+    PQ_READY_TIP,
     KeyChip,
     pasted_source,
     spelled,
@@ -119,15 +120,6 @@ def _drop_on(window: MainWindow, zone: DropZone, path: Path) -> None:
         Qt.KeyboardModifier.NoModifier,
     )
     window.dropEvent(event)
-
-
-def _post_quantum(key: keys.PublicKey) -> keys.PublicKey:
-    """A stand-in for a key with a post-quantum part, which phase 8 adds: its kind only."""
-    stand_in = object.__new__(keys.PublicKey)
-    object.__setattr__(stand_in, "kind", keys.Kind.POST_QUANTUM)
-    object.__setattr__(stand_in, "key", key.key)
-
-    return stand_in
 
 
 def test_the_cards_choose_the_side_and_both_inputs_stay(
@@ -297,7 +289,7 @@ def test_the_chip_says_the_fingerprint_and_where_the_key_came_from(
     qtbot: QtBot, private_key: keys.PrivateKey
 ) -> None:
     key = private_key.public_key()
-    chip = KeyChip("Public key", "Clear public key")
+    chip = KeyChip("Public key", "Clear public key", pq_tip=PQ_READY_TIP)
     qtbot.addWidget(chip)
     chip.show_key(key, pasted_source(key))
     chip.show()
@@ -308,7 +300,7 @@ def test_the_chip_says_the_fingerprint_and_where_the_key_came_from(
     assert spelled("4F2A 9C1B 77D0 1E4C 88AB") == "4F2A, 9C1B, 77D0, 1E4C, 88AB"
     assert not chip.pq_tag.isVisible()
 
-    post_quantum = _post_quantum(key)
+    post_quantum = keys.PrivateKey(keys.Kind.POST_QUANTUM, bytes(range(32))).public_key()
     chip.show_key(post_quantum, pasted_source(post_quantum))
 
     assert pasted_source(post_quantum) == (
@@ -395,25 +387,6 @@ def test_a_key_hide_counts_no_password_parameters(window: MainWindow) -> None:
     hide.lock.button(hide_secret.ANYONE).click()
 
     assert (parameters().label, parameters().is_warning) == ("1 changed", True)
-
-
-def test_interim_the_app_hides_classically_for_a_pq_ready_key(window: MainWindow) -> None:
-    """Until phase 8c's Key exchange row offers hybrid post-quantum, the app asks for the
-    classical key exchange its token shows, also in Research mode, and makes no choice while
-    no key is in. 8c replaces this test with the row's own."""
-    hide = window.hide_page
-    window.research_switch.click()
-    _for_key(window)
-
-    assert hide.options().post_quantum is None
-
-    pq_ready = keys.PrivateKey(keys.Kind.POST_QUANTUM, bytes(range(32))).public_key()
-    hide.recipient.edit.setText(pq_ready.text)
-    options = hide.options()
-
-    assert options.recipient == pq_ready
-    assert options.post_quantum is False
-    assert options.key_exchange is service.KeyExchange.CLASSICAL
 
 
 def test_no_encryption_hides_the_cards(window: MainWindow) -> None:

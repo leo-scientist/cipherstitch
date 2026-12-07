@@ -38,6 +38,7 @@ from cipherstitch.gui.widgets.options import (
 )
 from cipherstitch.gui.widgets.picker import popover_position
 from cipherstitch.gui.widgets.research_banner import RESEARCH_BANNER, ResearchBanner
+from cipherstitch.gui.widgets.segmented import SegmentedControl
 from cipherstitch.gui.widgets.steps import StepHeader
 
 from .gui_support import isolated_session
@@ -749,6 +750,37 @@ def test_esc_closes_the_options_sheet_only_while_open(qtbot: QtBot, host: QWidge
 
 
 # — Research banner, stylesheet, icons —
+
+
+def test_a_segments_tag_sits_after_its_label_and_greys_out_with_it(
+    qtbot: QtBot, host: QWidget
+) -> None:
+    control = SegmentedControl(
+        [("classical", "Classical", ""), ("hybrid", "Hybrid post-quantum", "atom")],
+        tags={"hybrid": "Experimental"},
+    )
+    _show(qtbot, host, control)
+    classical, hybrid = control.button("classical"), control.button("hybrid")
+    tag = hybrid.findChild(QLabel)
+    assert isinstance(tag, QLabel)
+
+    assert classical.findChild(QLabel) is None
+    assert classical.icon().isNull()
+    assert tag.text() == "Experimental"
+    assert tag.property("tag") == "experimental"
+    assert hybrid.rect().contains(tag.geometry())
+    assert tag.x() > hybrid.fontMetrics().horizontalAdvance(hybrid.text())  # after the label
+    assert tag.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    QTest.mouseClick(hybrid, Qt.MouseButton.LeftButton, pos=tag.geometry().center())
+
+    assert control.value() == "hybrid"  # a click on the tag chooses its segment
+
+    control.set_value("classical")
+    hybrid.setEnabled(False)
+
+    assert not tag.isEnabled()
+    assert control.value() == "classical"
 
 
 def test_the_research_banner_says_what_research_means(qtbot: QtBot, host: QWidget) -> None:

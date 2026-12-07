@@ -26,10 +26,12 @@ NOT_A_KEY = "This isn't a CipherStitch public key. Those start with ciphst1."
 DAMAGED = "This key is damaged, its checksum doesn't match. Ask them to send it again."
 TITLE = "Public key"
 PQ_READY = "PQ-ready"
-PQ_READY_TIP = (
+PQ_READY_TIP = (  # on their key, while hiding
     "This key also has a post-quantum part. Key exchange in Options decides whether a file uses it."
 )
+OWN_PQ_READY_TIP = "This key also has a post-quantum part. Senders in Research mode can use it."
 CLEAR = "Clear public key"
+NO_FINGERPRINT = "no fingerprint without ML-KEM"
 ADVICE = "Only they can open it. Check the fingerprint with them, in person or by phone."
 _ICON_SIZE = 22
 _FINGERPRINT_ICON_SIZE = 13
@@ -60,8 +62,8 @@ def spelled(fingerprint: str) -> str:
 class KeyChip(QFrame):
     """A key in a chip: an icon (their public key's identification card, or an unlocked
     private key's open lock), the title with the PQ-ready tag for a key with a post-quantum
-    part, the key's fingerprint and where it came from, and a clear button
-    (``clear_requested``)."""
+    part (``pq_tip`` its tooltip), the key's fingerprint and where it came from, and a clear
+    button (``clear_requested``)."""
 
     clear_requested = Signal()
 
@@ -71,13 +73,14 @@ class KeyChip(QFrame):
         clear_text: str,
         parent: QWidget | None = None,
         *,
+        pq_tip: str,
         icon: str = "identification-card",
     ) -> None:
         super().__init__(parent)
         self.setObjectName("fileChip")
         self.title = label(title)
         self.pq_tag = tag(PQ_READY, "outline")
-        self.pq_tag.setToolTip(PQ_READY_TIP)
+        self.pq_tag.setToolTip(pq_tip)
         self.fingerprint = label(role="fingerprint")
         self.source = ElidedLabel("muted")  # a file's name, cut rather than widen the form
         self.clear_button = icon_button("x", self.clear_requested.emit, clear_text)
@@ -110,6 +113,14 @@ class KeyChip(QFrame):
         self.fingerprint.setAccessibleName(f"Fingerprint {spelled(key.fingerprint)}")
         self.source.setText(f"· {source}")
 
+    def show_kind(self, kind: service.KeyKind, source: str) -> None:
+        """A key whose fingerprint this build can't work out: a PQ-ready private key without
+        ML-KEM, whose public key, which the fingerprint covers, needs it."""
+        self.pq_tag.setVisible(kind is service.KeyKind.POST_QUANTUM)
+        self.fingerprint.setText(NO_FINGERPRINT)
+        self.fingerprint.setAccessibleName(NO_FINGERPRINT)
+        self.source.setText(f"· {source}")
+
 
 class RecipientField(QWidget):
     """Emits ``changed()`` when a key is taken or cleared. Text that isn't a key stays in the
@@ -126,7 +137,7 @@ class RecipientField(QWidget):
         self.help = WarningList(icon="info", color=theme.MUTED, role="muted", top_margin=0)
         self.help.set_messages([HELP])
         self.problem = WarningList(icon="x-circle", top_margin=0)  # may name a file
-        self.chip = KeyChip(TITLE, CLEAR)
+        self.chip = KeyChip(TITLE, CLEAR, pq_tip=PQ_READY_TIP)
         self.advice = WarningList(icon="info", color=theme.MUTED, role="muted", top_margin=0)
         self.advice.set_messages([ADVICE])
 

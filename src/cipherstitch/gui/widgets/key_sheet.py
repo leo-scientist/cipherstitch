@@ -2,7 +2,8 @@
 key, then your public key's card. The header's Keys menu opens it, and so does *Make a key
 pair…* in the Reveal page's private key field. Its controller (pages/keys_control.py) asks
 where to save and derives the keys on the worker; the sheet shows the forms, the busy state
-and the result.
+and the result. In Research mode the new key pair's form asks for its kind: classical, or
+PQ-ready with a post-quantum part as well (public-key plan D5).
 
 Nothing stays: a passphrase is emptied once used and when the sheet closes, and the key file
 chosen and the public key shown are forgotten on closing (docs/security.md#what-the-app-keeps).
@@ -16,6 +17,7 @@ from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from cipherstitch import service
 from cipherstitch.gui import theme
+from cipherstitch.gui.messages import sentence
 from cipherstitch.gui.widgets.common import (
     SHOW_IN_FOLDER,
     ElidedLabel,
@@ -28,6 +30,7 @@ from cipherstitch.gui.widgets.common import (
 from cipherstitch.gui.widgets.key_card import PublicKeyCard
 from cipherstitch.gui.widgets.password import PasswordField
 from cipherstitch.gui.widgets.private_key import PrivateKeyField
+from cipherstitch.gui.widgets.segmented import SegmentedControl
 from cipherstitch.gui.widgets.sheet import Sheet
 from cipherstitch.gui.widgets.warning_list import WarningList
 
@@ -38,6 +41,19 @@ NEW_INTRO = (
     "Give the public key to people who send you files. Keep the private key and its "
     "passphrase to yourself."
 )
+KIND_LABEL = "Kind"
+CLASSICAL = "classical"  # the Kind segments
+PQ_READY = "pq"
+KINDS = ((CLASSICAL, "Classical", ""), (PQ_READY, "PQ-ready", "atom"))
+EXPERIMENTAL = "Experimental"
+KIND_NOTES = {
+    # A classical key's text is 74 characters (docs/format.md#recipient-keys)
+    CLASSICAL: "Short, about 75 characters. Works for every sender.",
+    PQ_READY: (
+        "Adds a post-quantum part. Anyone can still send to it classically. Senders in "
+        "Research can also use the post-quantum part. About 2,000 characters."
+    ),
+}
 PHRASE_LABEL = "Passphrase for the private key"
 NO_RECOVERY = "Nobody can recover it. Next you choose where to save the private key."
 BACK_INTRO = "Lost your .cspub file? Unlock your private key to get its public key back."
@@ -53,6 +69,7 @@ _BACK_ICON = "identification-card"
 _SAVED_ICON_SIZE = 18
 _BODY_SPACING = 18
 _FORM_SPACING = 8
+_KIND_SPACING = 6
 
 
 class Form(StrEnum):
@@ -75,12 +92,20 @@ class KeySheet(Sheet):
         self.subtitle.hide()  # the intro line in the body says what the sheet does
         self._form = Form.NEW
         self._is_busy = False
+        self._is_research = False
+        self._kind_problem: str | None = None  # why PQ-ready can't be made, said in the note
         self.cancel = QPushButton(CANCEL)
         self.cancel.setProperty("variant", "ghost")
         self.cancel.clicked.connect(self._close)
         self.primary = QPushButton(CREATE)
         self.primary.setProperty("variant", "primary")
         self.primary.clicked.connect(self._on_primary)
+        self.kind = SegmentedControl(KINDS, tags={PQ_READY: EXPERIMENTAL})
+        self.kind.setAccessibleName(KIND_LABEL)
+        self.kind_note = label(KIND_NOTES[CLASSICAL], "muted", wrap=True)
+        self.kind_row = column(
+            label(KIND_LABEL, "itemName"), self.kind, self.kind_note, spacing=_KIND_SPACING
+        )
         self.passphrase = PasswordField(noun="passphrase")
         self.private_key = PrivateKeyField()
         self.problem = WarningList(icon="x-circle", top_margin=0)  # names a file, or the rule
@@ -93,6 +118,7 @@ class KeySheet(Sheet):
 
         self.new_form = column(
             label(NEW_INTRO, "sheetIntro", wrap=True),
+            self.kind_row,
             column(
                 label(PHRASE_LABEL, "itemName"),
                 self.passphrase,
@@ -123,6 +149,7 @@ class KeySheet(Sheet):
         self.private_key.passphrase.textChanged.connect(self._on_edit)
         self.private_key.passphrase.returnPressed.connect(self._on_primary)
         self.private_key.changed.connect(self._on_edit)
+        self.kind.changed.connect(self._show_kind_note)
 
     def _lay_out(self) -> None:
         header = QWidget()
@@ -157,11 +184,15 @@ class KeySheet(Sheet):
 
     def open_new(self, opener: QWidget | None, minimum: int, *, is_research: bool) -> None:
         """The new key pair's form, whose passphrase needs ``minimum``, the mode's password
-        strength (Standard's very strong, or Research's ``crypto.minpw``)."""
+        strength (Standard's very strong, or Research's ``crypto.minpw``). Research mode asks
+        for the kind, classical each time it opens; PQ-ready is off with the service's reason
+        on a build without ML-KEM."""
         self.forget()
         self._form = Form.NEW
+        self._is_research = is_research
         self.set_heading(_NEW_ICON, NEW_PAIR)
         self.passphrase.require_mode_minimum(minimum, is_research=is_research)
+        self._show_kinds(service.post_quantum_reason(is_research=True) if is_research else None)
         self._show()
         self._cover(opener)
         self._focus_form()
@@ -175,7 +206,29 @@ class KeySheet(Sheet):
         self._cover(opener)
         self._focus_form()
 
+    def _show_kinds(self, problem: str | None) -> None:
+        """Classical, and PQ-ready off for ``problem``, which the note then says too: a
+        disabled segment's tooltip is out of the keyboard's reach."""
+        self._kind_problem = problem
+        self.kind_row.setVisible(self._is_research)
+        self.kind.set_value(CLASSICAL)
+        pq_ready = self.kind.button(PQ_READY)
+        pq_ready.setEnabled(problem is None)
+        pq_ready.setToolTip(problem or "")
+        pq_ready.setAccessibleDescription(problem or "")
+        self._show_kind_note(CLASSICAL)
+
+    def _show_kind_note(self, kind: str) -> None:
+        problem = self._kind_problem
+        self.kind_note.setText(KIND_NOTES[kind] if problem is None else sentence(problem))
+
     # — the controller's —
+
+    def key_kind(self) -> service.KeyKind:
+        """The kind of key pair to create: classical, unless Research mode chose PQ-ready."""
+        is_pq_ready = self._is_research and self.kind.value() == PQ_READY
+
+        return service.KeyKind.POST_QUANTUM if is_pq_ready else service.KeyKind.CLASSICAL
 
     def is_ready(self) -> bool:
         """Whether *Create…* or *Unlock* can run: a passphrase typed twice that passes the

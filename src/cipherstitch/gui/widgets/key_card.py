@@ -16,8 +16,8 @@ from cipherstitch.gui.file_dialogs import save_file_name
 from cipherstitch.gui.messages import cant_save, sentence
 from cipherstitch.gui.widgets.common import display_path, free_path, icon_label, label, tag
 from cipherstitch.gui.widgets.recipient import (
+    OWN_PQ_READY_TIP,
     PQ_READY,
-    PQ_READY_TIP,
     PUBLIC_KEY_SUFFIX,
     elided_key,
     spelled,
@@ -77,7 +77,7 @@ class PublicKeyCard(QFrame):
         self._key: service.PublicKey | None = None
         self._suggested = Path()
         self.pq_tag = tag(PQ_READY, "outline")
-        self.pq_tag.setToolTip(PQ_READY_TIP)
+        self.pq_tag.setToolTip(OWN_PQ_READY_TIP)
         self.fingerprint = label(role="fingerprintLarge")
         self.fingerprint.setTextFormat(Qt.TextFormat.PlainText)
         self.key_text = label()  # cut to its head and tail: a key's text never sets a width

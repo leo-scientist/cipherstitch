@@ -86,6 +86,8 @@ QFrame#seg QPushButton[segPos="last"]  { border-top-right-radius: 7px; border-bo
 QFrame#seg QPushButton:checked { color: #9184d9; border: 1px solid #9184d9; }
 QFrame#seg QPushButton:!checked:hover { background: #252734; }
 QFrame#seg QPushButton:disabled { color: #595d6c; }
+/* A segment's tag (Experimental), drawn inside its button, greys out with it */
+QFrame#seg QLabel[tag="experimental"]:disabled { color: #595d6c; border-color: #595d6c; }
 
 /* — Research mode switch: a checkable QPushButton; ResearchSwitch paints the track and knob in
    its right padding (gap 10 + track 32 + 8) — */
@@ -231,7 +233,8 @@ QMenu#keysMenu::icon { padding-left: 10px; }
 QFrame#keySheet { background: #161826; }
 QFrame#keySheet QLabel[role="sheetTitle"] { font-size: 16px; }
 QWidget#keySheetBody { background: #232532; }
-QWidget#keySheetBody QLineEdit, QWidget#keySheetBody QFrame#fileChip { background: #161826; }
+QWidget#keySheetBody QLineEdit, QWidget#keySheetBody QFrame#fileChip,
+QWidget#keySheetBody QFrame#seg { background: #161826; }
 QLabel[role="sheetIntro"] { color: #8a8b93; font-size: 13px; }
 QFrame#keyCard { background: #161826; border-radius: 14px; }
 QLabel[role="fingerprintLarge"] { font-family: "Menlo", "Consolas", monospace; font-size: 22px; color: #e9e9ed; }

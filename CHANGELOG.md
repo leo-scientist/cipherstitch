@@ -47,6 +47,13 @@ yet go under *Unreleased*.
   private key, never over a file) and *Get a public key back…* (a private key and its
   passphrase). It shows the public key's fingerprint, with *Copy*, the only clipboard write
   in the app, and *Save .cspub…*. *Make a key pair…* on Reveal opens it too.
+- Post-quantum keys in the app, in Research mode: the Keys sheet asks for the *Kind*,
+  *Classical* or *PQ-ready*, and Hide's *Key exchange* option offers *Classical* or *Hybrid
+  post-quantum*, the default for a PQ-ready key each time one is chosen. The capacity bar
+  stripes the post-quantum part, and a line under it warns when that part takes over a
+  quarter of the carrier. Standard mode shows *Hybrid post-quantum* greyed out with a note
+  that it uses the key's classical part. Chips and the public key card tag a PQ-ready key,
+  and the result card says *hybrid post-quantum*.
 
 ### Changed
 

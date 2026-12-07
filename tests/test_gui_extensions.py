@@ -604,9 +604,12 @@ def test_a_standard_window_never_loads_the_extensions(
 
     assert (tmp_path / "out" / secret.name).read_bytes() == SECRET
 
-    # For a public key: the choice, a .cspub dragged in, the Key exchange popover, a hide.
+    # For a PQ-ready public key, whose classical part Standard uses: the choice, a .cspub
+    # dragged in, the Key exchange popover, a hide.
     key_file = tmp_path / "me.cskey"
-    private_key = service.new_private_key(key_file, STRONG)
+    private_key = service.new_private_key(
+        key_file, STRONG, is_research=True, kind=service.KeyKind.POST_QUANTUM
+    )
     public_key = tmp_path / "anna.cspub"
     service.save_public_key(public_key, private_key.public_key())
     window.mode.set_value("hide")
@@ -614,7 +617,11 @@ def test_a_standard_window_never_loads_the_extensions(
     drag_enter(window, public_key)
     hide.set_public_key_file(public_key)
     hide.option_control.line.button("kex").click()
+    hide._secret.exchange.button("hybrid").click()  # off in Standard mode
     hide.option_control.close_popover()
+
+    assert hide.options().key_exchange is service.KeyExchange.CLASSICAL
+
     hide.footer.primary.click()
     qtbot.waitUntil(lambda: hide.footer.status_text.text().startswith("Hidden for"))
 
