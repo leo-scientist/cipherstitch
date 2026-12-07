@@ -308,26 +308,6 @@ def test_a_newer_version_is_refused() -> None:
         keys.parse_public_key(text)
 
 
-def test_post_quantum_keys_are_refused_for_now(tmp_path: Path) -> None:
-    text = key_text(bytes(1248), prefix="ciphstpq", kind=2)
-    path = tmp_path / "key.cskey"
-
-    with pytest.raises(NotAvailableError, match=f"^{keys.POST_QUANTUM_UNAVAILABLE}$"):
-        keys.parse_public_key(text)
-
-    with pytest.raises(NotAvailableError, match=f"^{keys.POST_QUANTUM_UNAVAILABLE}$"):
-        keys.new_private_key(Kind.POST_QUANTUM)
-
-    with pytest.raises(NotAvailableError, match=f"^{keys.POST_QUANTUM_UNAVAILABLE}$"):
-        keys.create_private_key(path, PASSPHRASE, Kind.POST_QUANTUM)
-
-    assert not path.exists()
-    path.write_bytes(locked(bytes([1, 2]) + SEED))
-
-    with pytest.raises(NotAvailableError, match=f"^{keys.POST_QUANTUM_UNAVAILABLE}$"):
-        keys.unlock(path, PASSPHRASE)
-
-
 VECTOR_KEY = bytes.fromhex(X25519_PUBLIC_KEY)
 
 

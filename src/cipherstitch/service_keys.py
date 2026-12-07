@@ -7,7 +7,7 @@ from pathlib import Path
 
 from cipherstitch import catalog, container, keyfiles, passphrase, service_types, standard
 from cipherstitch.container import Capacity
-from cipherstitch.errors import CipherStitchError, WeakPasswordError
+from cipherstitch.errors import CipherStitchError, NotAvailableError, WeakPasswordError
 from cipherstitch.files import regular_file_problem
 from cipherstitch.params.settings import STANDARD as STANDARD_SETTINGS
 from cipherstitch.params.settings import Settings
@@ -100,7 +100,11 @@ def new_private_key(
 ) -> PrivateKey:
     """A new private key, saved to ``path`` locked with ``passphrase``, which the mode checks
     as it checks a password: Standard mode needs a very strong one, Research mode what
-    ``crypto.minpw`` sets, and both one that isn't empty. Never replaces a file at ``path``."""
+    ``crypto.minpw`` sets, and both one that isn't empty. Only Research mode makes
+    post-quantum keys. Never replaces a file at ``path``."""
+    if kind is Kind.POST_QUANTUM and not is_research:
+        raise NotAvailableError(standard.POST_QUANTUM_OFF)
+
     if not passphrase:
         raise CipherStitchError("A private key needs a passphrase")
 

@@ -1,6 +1,7 @@
 """Recipient keys (docs/format.md#recipient-keys). A private key is a 32-byte random seed
 that the key pairs are derived from, kept in a file locked with a passphrase that looks like
-random bytes. A public key is one line of Bech32m text."""
+random bytes. A public key is one line of Bech32m text. A classical key is one X25519 pair. A
+post-quantum key adds an X-Wing pair, so it also works as the classical key of its seed."""
 
 import hashlib
 import os
@@ -22,7 +23,7 @@ from cipherstitch.errors import (
     UnlockError,
 )
 from cipherstitch.files import regular_file_problem, write_new
-from cipherstitch.recipients import bech32, curve25519
+from cipherstitch.recipients import bech32, curve25519, kems
 
 VERSION = 1
 SEED_SIZE = 32
@@ -34,8 +35,8 @@ MAX_TEXT_LENGTH = 8 * 1024
 HASH_LABEL = b"cipherstitch public key"
 FINGERPRINT_LABEL = b"cipherstitch fingerprint"
 X25519_LABEL = "cipherstitch private key x25519"
-# Reserved for the X-Wing seed of post-quantum keys. X25519_LABEL gives their classical part,
-# so a post-quantum key and the classical key of the same seed share one X25519 pair.
+# The X-Wing seed of a post-quantum key. X25519_LABEL gives its classical part, so a
+# post-quantum key and the classical key of the same seed share one X25519 pair.
 XWING_LABEL = "cipherstitch private key xwing"
 FILE_LABEL = "cipherstitch private key file"  # the file key's HKDF info and the AEAD's AAD
 _HEADER_SIZE = 2  # version, kind
@@ -50,7 +51,7 @@ DAMAGED = (
     "This public key is damaged and its checksum doesn't match. Ask the recipient to send it "
     "again, or open their .cspub file"
 )
-POST_QUANTUM_UNAVAILABLE = "Post-quantum keys need a newer version of CipherStitch"
+NO_POST_QUANTUM_PART = "This key is classical: it has no post-quantum part"
 NEWER_PUBLIC_KEY = "This public key needs a newer version of CipherStitch"
 
 
@@ -67,21 +68,36 @@ class Kind(IntEnum):
 
 
 _PREFIXES = {Kind.CLASSICAL: "ciphst", Kind.POST_QUANTUM: "ciphstpq"}
+_CLASSICAL_SIZE = curve25519.KEY_SIZE
+# The X25519 public key, then a post-quantum key's X-Wing public key.
+_KEY_SIZES = {
+    Kind.CLASSICAL: _CLASSICAL_SIZE,
+    Kind.POST_QUANTUM: _CLASSICAL_SIZE + kems.XWING_PUBLIC_KEY_SIZE,
+}
 _PREFIX_KINDS = {prefix: kind for kind, prefix in _PREFIXES.items()}
 _KEY_STARTS = tuple(prefix + bech32.SEPARATOR for prefix in _PREFIXES.values())
 
 
 @dataclass(frozen=True, slots=True)
 class PublicKey:
-    """A recipient's public key. A classical key's ``key`` is its X25519 public key."""
+    """A recipient's public key. Its ``key`` is its X25519 public key, and a post-quantum
+    key's X-Wing public key after it (``pk_M ‖ pk_X``)."""
 
     kind: Kind
     key: bytes
 
     def __post_init__(self) -> None:
-        _check_kind(self.kind)
+        """Checks every part without ML-KEM, so that a post-quantum key's classical part
+        works on a build that lacks it."""
+        if len(self.key) != _KEY_SIZES[self.kind]:
+            raise InvalidPublicKeyError(NOT_A_KEY)
 
-        if not curve25519.is_public_key(self.key):
+        classical, xwing = self.key[:_CLASSICAL_SIZE], self.key[_CLASSICAL_SIZE:]
+
+        if not curve25519.is_public_key(classical):
+            raise InvalidPublicKeyError(NOT_A_KEY)
+
+        if self.kind is Kind.POST_QUANTUM and not kems.is_xwing_public_key(xwing):
             raise InvalidPublicKeyError(NOT_A_KEY)
 
     @property
@@ -101,7 +117,19 @@ class PublicKey:
         return " ".join(digits[start : start + _FINGERPRINT_GROUP] for start in groups)
 
     def x25519(self) -> X25519PublicKey:
-        return X25519PublicKey.from_public_bytes(self.key)
+        """The classical key exchange's key, a post-quantum key's classical part too."""
+        return X25519PublicKey.from_public_bytes(self.key[:_CLASSICAL_SIZE])
+
+    def xwing(self) -> kems.XWingPublicKey:
+        """A post-quantum key's X-Wing public key. Raises ``NotAvailableError`` without
+        ML-KEM."""
+        if self.kind is not Kind.POST_QUANTUM:
+            raise NotAvailableError(NO_POST_QUANTUM_PART)
+
+        try:
+            return kems.XWingPublicKey.from_bytes(self.key[_CLASSICAL_SIZE:])
+        except ValueError as exc:
+            raise InvalidPublicKeyError(NOT_A_KEY) from exc
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,27 +140,43 @@ class PrivateKey:
     seed: bytes = field(repr=False)
 
     def __post_init__(self) -> None:
-        _check_kind(self.kind)
-
         if len(self.seed) != SEED_SIZE:
             raise ValueError(f"A private key's seed is {SEED_SIZE} bytes")
 
     def x25519(self) -> X25519PrivateKey:
+        """The classical key exchange's key, a post-quantum key's classical part too."""
         return X25519PrivateKey.from_private_bytes(kdf.subkey(self.seed, X25519_LABEL))
 
+    def xwing(self) -> kems.XWingPrivateKey:
+        """A post-quantum key's X-Wing key. Raises ``NotAvailableError`` without ML-KEM."""
+        if self.kind is not Kind.POST_QUANTUM:
+            raise NotAvailableError(NO_POST_QUANTUM_PART)
+
+        return kems.xwing_private_key(kdf.subkey(self.seed, XWING_LABEL, kems.XWING_SEED_SIZE))
+
     def public_key(self) -> PublicKey:
-        return PublicKey(self.kind, self.x25519().public_key().public_bytes_raw())
+        """Raises ``NotAvailableError`` for a post-quantum key without ML-KEM."""
+        key = self.x25519().public_key().public_bytes_raw()
+
+        if self.kind is Kind.POST_QUANTUM:
+            key += self.xwing().public_key().public_bytes()
+
+        return PublicKey(self.kind, key)
 
 
 def new_private_key(kind: Kind = Kind.CLASSICAL) -> PrivateKey:
+    """A fresh private key of ``kind``. Which kinds a mode may create is the caller's rule:
+    Standard creates classical keys only."""
     return PrivateKey(kind, os.urandom(SEED_SIZE))
 
 
 def create_private_key(path: Path, passphrase: str, kind: Kind = Kind.CLASSICAL) -> PrivateKey:
     """A new private key, saved to ``path`` locked with ``passphrase`` in a file only its owner
     can read. Never replaces a file, or follows a link, already at ``path``. The passphrase's
-    strength is the caller's to check."""
+    strength is the caller's to check. A post-quantum key needs ML-KEM (``NotAvailableError``
+    before any file is written)."""
     key = new_private_key(kind)
+    key.public_key()
     write_new(path, _locked(key, passphrase, kdf.new_salt()), 0o600)
 
     return key
@@ -259,11 +303,6 @@ def _refusal(compact: str) -> InvalidPublicKeyError:
 
 def _payload_hash(body: bytes) -> bytes:
     return hashlib.sha256(HASH_LABEL + body).digest()[:HASH_SIZE]
-
-
-def _check_kind(kind: Kind) -> None:
-    if kind is Kind.POST_QUANTUM:
-        raise NotAvailableError(POST_QUANTUM_UNAVAILABLE)
 
 
 def _locked(key: PrivateKey, passphrase: str, salt: bytes) -> bytes:

@@ -191,6 +191,7 @@ class Units:
         self.values = values
         self.regions = regions
         self._heads: dict[bytes, tuple[StreamOrder, bytes]] = {}
+        self._tails: dict[bytes, bytes] = {}
         self._leads: dict[int, bytes] = {}
 
     def head_indices(self, order: StreamOrder) -> Indices:
@@ -244,11 +245,18 @@ class Units:
         data = head[_FIELDS.size :]
 
         if wanted > HEAD_BYTES:
-            layout = self.regions.tail_layout(length)
-            values = self.tail_values(order, layout.unit_count)
-            data += _decode(values, layout, self.regions.code_split(split))
+            data += self._tail(seed, order, length, split)
 
         return data[:wanted]
+
+    def _tail(self, seed: bytes, order: StreamOrder, length: int, split: int) -> bytes:
+        """Cached: a post-quantum frame's header lies in the tail, read with each cipher."""
+        if seed not in self._tails:
+            layout = self.regions.tail_layout(length)
+            values = self.tail_values(order, layout.unit_count)
+            self._tails[seed] = _decode(values, layout, self.regions.code_split(split))
+
+        return self._tails[seed]
 
     def _head(self, seed: bytes) -> tuple[StreamOrder, bytes]:
         """Cached: reveal reads every candidate's header with each cipher."""

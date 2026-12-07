@@ -32,7 +32,10 @@ CHOICES = (
 )
 MAKE_KEY_PAIR = "Make a key pair…"  # in the empty private key chip
 NOT_WITH_A_KEY = "not with a private key"  # after No encryption in the Encryption combo
-KEY_EXCHANGES = {service.KeyExchange.CLASSICAL: "classical key exchange"}  # the result card's
+KEY_EXCHANGES = {  # the result card's
+    service.KeyExchange.CLASSICAL: "classical key exchange",
+    service.KeyExchange.POST_QUANTUM: "hybrid post-quantum",
+}
 
 RevealWithKey = Callable[[service.PrivateKey, service.ProgressCallback], service.RevealResult]
 

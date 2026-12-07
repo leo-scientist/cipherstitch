@@ -154,6 +154,75 @@ prefix goes into the lead, so `capacity(32)` equals `capacity(16)`, but the lead
 capacity and the advised size as body bytes do. The rule is the writer's: readers check the
 stored length against `stored_limit(32)`.
 
+### Post-quantum frames
+
+Research mode can hide for a post-quantum key's X-Wing part instead. X-Wing
+(draft-connolly-cfrg-xwing-kem-11) joins an X25519 exchange and ML-KEM-768, and stays secure
+while either holds:
+
+| Part   | Content                                                                         |
+| ------ | ------------------------------------------------------------------------------- |
+| prefix | `representative`, 32 bytes: X-Wing's `ct_X`, encoded with Elligator 2            |
+| body   | `encoded ct_M` (1252 bytes) ‖ `seal(header, counter 0) ‖ seal(record, counter 1)` |
+
+**Prefix.** As a [recipient frame's](#recipient-frames), with the X-Wing pair's X25519 key
+as `pkR`: an ephemeral key `E`, made dirty, stored as its representative. `ct_X` is `enc`,
+the dirty key's 32 bytes, on both sides.
+
+**Keys.** With `pk_X` the X-Wing pair's X25519 public key and `ct_M` the ML-KEM-768
+ciphertext of an encapsulation to `pk_M`:
+
+```text
+ss_X       = X25519(X-Wing's X25519 private key, enc)
+ss_M       = ML-KEM-768.Decaps(ct_M), FIPS 203
+shared     = SHA3-256(ss_M ‖ ss_X ‖ enc ‖ pk_X ‖ 5c2e2f2f5e5c), X-Wing's combiner
+master key = HKDF-SHA256(shared, no salt, info "cipherstitch recipient xwing", 32 bytes)
+order seed = HKDF-SHA256(ss_X ‖ enc ‖ pk_X, no salt, info "cipherstitch recipient order", 32 bytes)
+```
+
+The order seed comes from the X25519 part alone, since a reader needs the order to find
+`ct_M`. It keys the whole body, `ct_M` included. Only the writer and the private key's
+holder can compute it, so someone who has the public key can find neither the body nor a
+trellis stream's length. A quantum computer that breaks X25519 could find them, and so see
+that a payload is there, but the master key also needs ML-KEM's secret. The ciphers' keys
+are the [subkeys](#subkeys) of the master key, as in a password frame.
+
+**Kemeleon.** ML-KEM's ciphertext isn't uniform: its 10-bit coefficients of `c1` are values
+mod q = 3329 rounded into 1024 bins, which 3329 doesn't divide. The body stores the
+alternate encoding of draft-irtf-cfrg-kemeleon-02, §5.1 (`EncodeCtxtR`), which looks like
+random bytes. With `c1` the ciphertext's first 960 bytes (768 coefficients of 10 bits,
+FIPS 203's `ByteDecode₁₀`) and `c2` its last 128:
+
+1. Each coefficient `c` of `c1` becomes a uniform `uᵢ` among the values of Z_q that
+   `Compress₁₀` takes to `c` (`SamplePreimage`): 3 or 4 neighbours of `Decompress₁₀(c)`,
+   taken mod q.
+2. `r = Σ uᵢ · qⁱ`, the first coefficient lowest. If `r ≥ 2⁸⁹⁸⁶` (the draft's `msb(r)`:
+   8986 = ⌊log₂ q⁷⁶⁸⌋) the encoding fails.
+3. `r` is written as 1124 big-endian bytes, and the top 6 bits of the first byte, which `r`
+   never uses, are set at random.
+4. For each coefficient of `c2` (`ByteDecode₄`) equal to 0, the encoding fails with
+   probability 1/209: 209 values of Z_q compress to 0 and 208 to every other value.
+5. The result is the 1124 bytes, then `c2` as it is: 1252 bytes.
+
+The encoding fails for about 23% of ciphertexts. The writer then encapsulates again, which
+keeps the stored bytes uniform. Trying the same ciphertext again would not. A reader takes
+any 1252 bytes: it clears the top 6 bits, reads `r` back as 768 digits base q, compresses
+each to 10 bits, and appends the last 128 bytes. That is the exact ciphertext the writer
+encapsulated. Bytes nobody encoded give some ciphertext, which ML-KEM's implicit rejection
+turns into a secret nobody shares, so the header doesn't open. Where the draft leaves a
+choice, this format takes the reading that keeps the output uniform and decodes to the
+exact ciphertext: the coefficients in the order of `c1`, the preimages taken mod q, and
+`msb(r)` as bit 8986. Later drafts change nothing in these files.
+
+**Revealing.** A post-quantum key tries the classical frame with its X25519 key first, in
+every group. Then, for each group that holds a 32-byte prefix, one X25519 run with the
+X-Wing pair's key gives the order seed. For each candidate order the first 1252 bytes of
+the body are decoded and decapsulated, which gives that order's master key, and the sealed
+header after them is tried with each cipher, against `stored_limit(32)` as before. A prefix
+of a point of small order skips the group.
+
+**Room.** A post-quantum frame takes the room of a recipient frame and 1252 bytes more.
+
 ### Ids
 
 Ids are never renumbered or reused. Method id 2 is reserved. The method id and the cipher id
@@ -253,16 +322,27 @@ depend on its wire id alone, and renaming the cipher breaks nothing.
 ## Recipient keys
 
 A recipient's key pairs are derived from a private key, which is a 32-byte random seed. A
-key's kind is one byte: 1 for a classical key, 2 for a post-quantum key. This version reads
-and writes classical keys only.
+key's kind is one byte: 1 for a classical key, 2 for a post-quantum key.
 
 ```text
 X25519 private key = HKDF-SHA256(seed, no salt, info "cipherstitch private key x25519", 32 bytes)
+X-Wing seed        = HKDF-SHA256(seed, no salt, info "cipherstitch private key xwing", 32 bytes)
 ```
 
-X25519 clamps it as usual. A post-quantum key's classical part comes from the same
-derivation, so it is the classical key of the same seed. The info
-`cipherstitch private key xwing` is reserved for a post-quantum key's X-Wing seed.
+X25519 clamps its key as usual. Both kinds derive the X25519 key, so a post-quantum key's
+classical part is the classical key of the same seed, and it opens classical frames too. A
+post-quantum key also has an X-Wing pair (draft-connolly-cfrg-xwing-kem-11), made from the
+X-Wing seed by the draft's `expandDecapsulationKey`:
+
+```text
+expanded = SHAKE256(X-Wing seed, 96 bytes)
+ML-KEM-768 key pair = KeyGen_internal(d = expanded[0:32], z = expanded[32:64]), FIPS 203
+X25519 private key  = expanded[64:96]
+```
+
+The X-Wing public key is `pk_M ‖ pk_X`, 1216 bytes: ML-KEM-768's encapsulation key, then the
+X25519 public key of `expanded[64:96]`. Separate derivations keep each X25519 key in one key
+exchange.
 
 ### Public keys
 
@@ -278,17 +358,18 @@ fingerprint = the first 10 bytes of SHA-256("cipherstitch fingerprint" ‖ kind 
 | Kind           | Prefix     | Key                                                   |
 | -------------- | ---------- | ----------------------------------------------------- |
 | 1 classical    | `ciphst`   | the 32-byte X25519 public key (text of 74 characters) |
-| 2 post-quantum | `ciphstpq` | reserved                                              |
+| 2 post-quantum | `ciphstpq` | the X25519 public key, then the X-Wing public key, 1248 bytes (text of 2022 characters) |
 
 Readers drop whitespace anywhere in the text, ignore case, and refuse a text over 8192
 characters before decoding it. Then they check the Bech32m checksum, the prefix, the hash,
 the version, that the kind matches the prefix, and the key. The hash catches what Bech32m
 misses in a long text: two equal changes 1023 characters apart. It comes before the version,
-so damage never reads as a newer version. A classical key must be in canonical form (below
+so damage never reads as a newer version. An X25519 key must be in canonical form (below
 2²⁵⁵ − 19), on the curve rather than its twist, and in the prime-order subgroup. A key plus a
 point of small order would give the same X25519 secrets but other bytes, which the frame
-binds, so nobody could reveal a file hidden for it. A `.cspub` file holds the text and a line
-break, in UTF-8.
+binds, so nobody could reveal a file hidden for it. A post-quantum key's two X25519 keys
+follow that rule, and its ML-KEM key must pass FIPS 203's encapsulation key check (every
+coefficient below q = 3329). A `.cspub` file holds the text and a line break, in UTF-8.
 
 The fingerprint is shown as 5 groups of 4 uppercase hex digits, such as
 `958B 7F98 4163 A516 0A8E`. A post-quantum key's fingerprint covers its whole key.
@@ -308,7 +389,8 @@ file       = salt(16) ‖ AES-256-GCM(file key, nonce = 12 zero bytes,
 Argon2id always runs at the profile of [Keys](#keys), since the file records none. The nonce
 can be fixed because every file draws a fresh salt, so each file key seals one block. A wrong
 passphrase and a file that isn't a private key give the same error. Files are written with
-mode 0600, and never over an existing file.
+mode 0600, and never over an existing file. Both kinds of key have the same file, with their
+kind byte.
 
 ## Ciphers
 
@@ -753,6 +835,10 @@ bit by bit from the start of the recording.
       prefix is read, unsealed with counter 0 and accepted as in step 3, with
       `stored_limit` after 32 bytes.
    3. The record follows as in step 3.
+   4. A post-quantum key then tries the [post-quantum frame](#post-quantum-frames) in each
+      of those groups, with its X-Wing pair's X25519 key: the order seed from the prefix,
+      then per order the 1252-byte encoded ML-KEM ciphertext at the body's start, which
+      gives the master key, then the header and the record after it as in steps 2 and 3.
 5. Otherwise there is no hidden data.
 
 Plain frames are tried before any key derivation, so a password typed for an unencrypted
@@ -781,15 +867,21 @@ Fixed for version 1:
 - keyfiles: the label `cipherstitch keyfile`, SHA-256 over the whole file, the sizes
   (32 bytes to 16 MiB) and the HMAC-SHA256 of the derived key in `kdf.py`
 - recipient keys in `recipients/keys.py`: the labels `cipherstitch private key x25519`,
-  `cipherstitch public key`, `cipherstitch fingerprint` and `cipherstitch private key file`,
-  the reserved `cipherstitch private key xwing`, the prefixes `ciphst` and `ciphstpq`, the
-  version and kind bytes, the 4-byte hash, the 10-byte fingerprint and the private key
-  file's layout
+  `cipherstitch private key xwing`, `cipherstitch public key`, `cipherstitch fingerprint`
+  and `cipherstitch private key file`, the prefixes `ciphst` and `ciphstpq`, the version and
+  kind bytes, the layout of a post-quantum key (X25519 key, then `pk_M ‖ pk_X`), the 4-byte
+  hash, the 10-byte fingerprint and the private key file's layout
+- X-Wing as draft-connolly-cfrg-xwing-kem-11 defines it in `recipients/kems.py`: the
+  SHAKE256 expansion of the seed, ML-KEM-768's `d ‖ z`, the combiner and its label
 - recipient frames: the 32-byte prefix (Elligator 2 for Curve25519 with Z = 2, the
   representative up to (p − 1) / 2, the two padding bits) and the 7-byte header after it,
   DHKEM(X25519, HKDF-SHA256) of RFC 9180 with the dirty key as `enc` in
   `recipients/kems.py`, and the labels `cipherstitch recipient x25519` (`MASTER_LABEL` in
   `recipients/frame.py`) and `cipherstitch recipient order`
+- post-quantum frames: the dirty `ct_X` in the combiner, the label
+  `cipherstitch recipient xwing` (`XWING_MASTER_LABEL`), the order seed from the X25519
+  part, and the 1252 bytes of draft-irtf-cfrg-kemeleon-02's `EncodeCtxtR` for ML-KEM-768 in
+  `recipients/kemeleon.py` as described above, at the start of the body
 - the zero-width units, the symbol sets and their values, and the strict and relaxed
   insertion rules
 - the whitespace symbols (a space for 0, and a no-break space or Research's tab for 1) and
@@ -813,12 +905,18 @@ Test vectors pin these values. Never regenerate the vectors:
 - `tests/test_recipient_keys.py::test_the_x25519_derivation_is_frozen`,
   `test_the_public_key_text_is_frozen`, `test_the_fingerprint_is_frozen` and
   `test_the_private_key_file_is_frozen`
+- `tests/test_post_quantum_keys.py::test_the_derivations_are_frozen`,
+  `test_the_public_key_text_is_frozen`, `test_the_fingerprint_covers_the_whole_key` and
+  `test_the_private_key_file_is_frozen`
 - `tests/test_kems.py::test_dhkem_matches_rfc_9180` and `test_the_order_seed_is_frozen`,
-  and `tests/test_curve25519.py::test_the_map_matches_rfc_9380`
+  `tests/test_curve25519.py::test_the_map_matches_rfc_9380`, and the X-Wing draft's vectors
+  in `tests/test_xwing.py`
+- `tests/test_kemeleon.py::test_the_vector_is_frozen` and `test_decoding_noise_is_frozen`
 - `tests/test_container.py::test_format_v1_wire_ids_are_frozen`,
   `test_format_v1_vectors_stay_readable`, `test_kdf_vectors_stay_readable`,
   `test_the_unmasked_vector_stays_readable`, `test_the_extension_vectors_stay_readable`,
-  `test_the_keyfile_vector_stays_readable` and `test_the_recipient_vectors_stay_readable`
+  `test_the_keyfile_vector_stays_readable` and `test_the_recipient_vectors_stay_readable`,
+  and `tests/test_post_quantum_frame.py::test_the_post_quantum_vectors_stay_readable`
 - `tests/test_slots.py::test_format_vectors_stay_readable`,
   `test_the_sequential_vector_stays_readable` and `test_the_binary_vector_stays_readable`,
   and `tests/test_feistel.py` (`GOLDEN_ORDER`)

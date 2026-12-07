@@ -21,7 +21,7 @@ from cipherstitch.errors import (
 from cipherstitch.payload import HiddenFile
 from cipherstitch.recipients import frame as recipient_frame
 from cipherstitch.recipients.frame import KeyExchange
-from cipherstitch.recipients.keys import PrivateKey, PublicKey
+from cipherstitch.recipients.keys import Kind, PrivateKey, PublicKey
 
 MAGIC = b"CPST"
 VERSION = 1
@@ -130,8 +130,9 @@ class Channel[Output](Capacity, Protocol):
 
     def read(self, prefix_size: int, size: int, seed: bytes | None) -> bytes:
         """Up to ``size`` body bytes, in the order derived from ``seed`` if one is given, in
-        sequence for :data:`SEQUENTIAL_SEED`. Callers read at most the first 64 bytes or the
-        whole body: LSB channels need the body's length to read further."""
+        sequence for :data:`SEQUENTIAL_SEED`. Callers read at most the first 64 bytes (a
+        post-quantum frame's first 1316), or the whole body: LSB channels need the body's
+        length to read further."""
         ...
 
     def write(self, prefix: bytes, body: bytes, seed: bytes | None) -> Output:
@@ -251,7 +252,7 @@ def framing_size(
     bytes: the capacity less the largest file that fits, or, when not even an empty file
     fits, what an empty one needs, which is more than the capacity. With ``key_exchange``, a
     recipient frame's: at least :data:`RECIPIENT_EXTRA_SIZE` bytes more than a password
-    frame's."""
+    frame's, and a post-quantum one's its ``kem_size`` more again."""
     overhead = payload.record_overhead(name)
 
     if cipher_id == CipherId.NONE:
@@ -271,14 +272,17 @@ def framing_size(
 
 
 def _encrypted_room(channel: Capacity, key_exchange: KeyExchange | None) -> int:
-    """The body bytes an encrypted frame may take: after the salt, or after a recipient
-    frame's prefix but never more than :data:`RECIPIENT_EXTRA_SIZE` bytes less."""
+    """The bytes an encrypted frame's sealed blocks may take: after the salt, or after a
+    recipient frame's prefix but never more than :data:`RECIPIENT_EXTRA_SIZE` bytes less, and
+    after a post-quantum frame's ML-KEM ciphertext."""
     after_salt = channel.capacity(kdf.SALT_SIZE)
 
     if key_exchange is None:
         return after_salt
 
-    return min(channel.capacity(recipient_frame.PREFIX_SIZE), after_salt - RECIPIENT_EXTRA_SIZE)
+    after_prefix = channel.capacity(recipient_frame.PREFIX_SIZE)
+
+    return min(after_prefix, after_salt - RECIPIENT_EXTRA_SIZE) - key_exchange.kem_size
 
 
 def hide[Output](
@@ -294,12 +298,13 @@ def hide[Output](
     is_masked: bool = True,
     keyfile_key: bytes | None = None,
     recipient: PublicKey | None = None,
+    key_exchange: KeyExchange = KeyExchange.CLASSICAL,
 ) -> Output:
     """``on_step`` runs before each stage of :func:`hide_steps` and may raise to abort.
     ``profile`` is the KDF's, Standard's if ``None``. ``is_masked`` off (Research) stores a
     plain frame unmasked. ``keyfile_key`` joins the password (kdf.master_key). A
     ``recipient`` hides a recipient frame for that public key instead, with no password,
-    keyfile or KDF."""
+    keyfile or KDF, by ``key_exchange``: a post-quantum frame needs a post-quantum key."""
     record = payload.pack_record(file)
 
     if recipient is not None:
@@ -309,7 +314,9 @@ def hide[Output](
         if keyfile_key is not None:
             raise CipherStitchError(RECIPIENT_TAKES_NO_KEYFILE)
 
-        return _hide_for_recipient(channel, record, recipient, method, cipher_id, order, on_step)
+        return _hide_for_recipient(
+            channel, record, recipient, key_exchange, method, cipher_id, order, on_step
+        )
 
     if cipher_id == CipherId.NONE:
         on_step(Step.EMBED)
@@ -338,31 +345,37 @@ def _hide_for_recipient[Output](
     channel: Channel[Output],
     record: bytes,
     recipient: PublicKey,
+    key_exchange: KeyExchange,
     method: MethodKey,
     cipher_id: CipherKey,
     order: UnitOrder,
     on_step: StepCallback,
 ) -> Output:
     """A recipient frame: the exchange's 32-byte prefix, then a body sealed as a password
-    frame's, in the order the exchange keys (docs/format.md#recipient-frames)."""
+    frame's, after a post-quantum frame's encoded ML-KEM ciphertext, in the order the
+    exchange keys (docs/format.md#recipient-frames)."""
     if cipher_id == CipherId.NONE:
         raise CipherStitchError(RECIPIENT_NEEDS_A_CIPHER)
 
     if not holds_prefix(channel, recipient_frame.PREFIX_SIZE):  # it couldn't read the frame back
         raise NotAvailableError(NO_RECIPIENT_PREFIX)
 
+    if key_exchange is KeyExchange.POST_QUANTUM:
+        recipient.xwing()  # a classical key, or a build without ML-KEM, fails before any work
+
     cipher = ciphers.get(cipher_id)
-    body_size = cipher.sealed_size(_HEADER.size) + cipher.sealed_size(len(record))
-    room = _encrypted_room(channel, KeyExchange.CLASSICAL)
+    kem_size = key_exchange.kem_size
+    sealed_size = cipher.sealed_size(_HEADER.size) + cipher.sealed_size(len(record))
+    room = _encrypted_room(channel, key_exchange)
 
-    if body_size > room:  # the channel's own check leaves out RECIPIENT_EXTRA_SIZE
-        available = max(room, 0)
+    if sealed_size > room:  # the channel's own check leaves out RECIPIENT_EXTRA_SIZE
+        size, available = kem_size + sealed_size, max(kem_size + room, 0)
 
-        raise CapacityError(f"Payload is {body_size} bytes, this carrier holds at most {available}")
+        raise CapacityError(f"Payload is {size} bytes, this carrier holds at most {available}")
 
     on_step(Step.ENCRYPT)
-    prefix, keys = recipient_frame.for_recipient(recipient)
-    body = _sealed(keys.master, cipher_id, method, record)
+    prefix, encoded, keys = recipient_frame.for_exchange(recipient, key_exchange)
+    body = encoded + _sealed(keys.master, cipher_id, method, record)
 
     on_step(Step.EMBED)
 
@@ -488,9 +501,9 @@ def _reveal_for_key(
     tried: Sequence[Cipher],
 ) -> Revealed | None:
     """No key derivation: one X25519 exchange per group that holds a recipient frame's
-    prefix."""
+    prefix. A post-quantum key then tries the post-quantum frame in each, with another."""
     key = private_key.x25519()
-    is_first = True
+    prefixed: list[tuple[Channel[object], Sequence[Candidate], bytes]] = []
 
     for channel, candidates in groups:
         prefix = read_prefix(channel, recipient_frame.PREFIX_SIZE)
@@ -498,10 +511,10 @@ def _reveal_for_key(
         if len(prefix) < recipient_frame.PREFIX_SIZE:
             continue
 
-        if is_first:
+        if not prefixed:
             on_step(Step.DECRYPT)
-            is_first = False
 
+        prefixed.append((channel, candidates, prefix))
         keys = recipient_frame.from_prefix(prefix, key)
 
         if keys is None:
@@ -511,6 +524,50 @@ def _reveal_for_key(
             recipient_frame.PREFIX_SIZE, keys.master, keys.order_seed, KeyExchange.CLASSICAL
         )
         revealed = _try_candidates(channel, candidates, opening, tried)
+
+        if revealed is not None:
+            return revealed
+
+    if private_key.kind is not Kind.POST_QUANTUM or not prefixed:
+        return None
+
+    # After every classical try, so that a build without ML-KEM still finds a classical frame.
+    xwing = private_key.xwing()
+
+    for channel, candidates, prefix in prefixed:
+        opened = recipient_frame.post_quantum_from_prefix(prefix, xwing)
+
+        if opened is not None:
+            revealed = _try_post_quantum(channel, candidates, opened, tried)
+
+            if revealed is not None:
+                return revealed
+
+    return None
+
+
+def _try_post_quantum(
+    channel: Channel[object],
+    candidates: Sequence[Candidate],
+    opened: recipient_frame.PostQuantumOpening,
+    tried: Sequence[Cipher],
+) -> Revealed | None:
+    """The master key lies in the body, so each order derives its own."""
+    kem_size = KeyExchange.POST_QUANTUM.kem_size
+
+    for candidate in candidates:
+        encoded = channel.read(
+            recipient_frame.PREFIX_SIZE, kem_size, _body_seed(candidate.order, opened.order_seed)
+        )
+
+        if len(encoded) < kem_size:
+            continue
+
+        keys = opened.keys(encoded)
+        opening = _FrameOpening(
+            recipient_frame.PREFIX_SIZE, keys.master, keys.order_seed, KeyExchange.POST_QUANTUM
+        )
+        revealed = _try_candidates(channel, (candidate,), opening, tried)
 
         if revealed is not None:
             return revealed
@@ -527,6 +584,11 @@ class _FrameOpening:
     master: bytes = field(repr=False)
     order_seed: bytes = field(repr=False)
     key_exchange: KeyExchange | None = None
+
+    @property
+    def kem_size(self) -> int:
+        """The body's bytes before its sealed header."""
+        return 0 if self.key_exchange is None else self.key_exchange.kem_size
 
 
 def _try_candidates(
@@ -607,15 +669,14 @@ def _try_cipher(
 ) -> Revealed | None:
     """The payload if ``cipher`` opens the header in this order, ``None`` if it does not."""
     key = kdf.subkey(opening.master, cipher_key_info(cipher.id), cipher.key_size)
-    prefix_size = opening.prefix_size
-    length = _open_header(channel, candidate, seed, cipher, key, prefix_size)
+    length = _open_header(channel, candidate, seed, cipher, key, opening)
 
     if length is None:
         return None
 
-    header_size = cipher.sealed_size(_HEADER.size)
+    start = opening.kem_size + cipher.sealed_size(_HEADER.size)
     record_size = cipher.sealed_size(length)
-    sealed = channel.read(prefix_size, header_size + record_size, seed)[header_size:]
+    sealed = channel.read(opening.prefix_size, start + record_size, seed)[start:]
 
     if len(sealed) < record_size:  # a stream channel lost its end
         raise NoHiddenDataError("Hidden data is truncated")
@@ -636,13 +697,14 @@ def _open_header(
     seed: bytes | None,
     cipher: Cipher,
     key: bytes,
-    prefix_size: int,
+    opening: _FrameOpening,
 ) -> int | None:
-    """The record length, if ``key`` opens the sealed header after a prefix of
-    ``prefix_size`` bytes in this order and the header names this cipher and method with a
-    record that fits."""
+    """The record length, if ``key`` opens the sealed header after the opening's prefix (and
+    a post-quantum frame's ML-KEM ciphertext) in this order and the header names this cipher
+    and method with a record that fits."""
     header_size = cipher.sealed_size(_HEADER.size)
-    sealed_header = channel.read(prefix_size, header_size, seed)
+    start, prefix_size = opening.kem_size, opening.prefix_size
+    sealed_header = channel.read(prefix_size, start + header_size, seed)[start:]
 
     if len(sealed_header) < header_size:
         return None
@@ -664,7 +726,7 @@ def _open_header(
     if (version, cipher_id, method_id) != expected:
         return None
 
-    if header_size + cipher.sealed_size(length) > channel.stored_limit(prefix_size):
+    if start + header_size + cipher.sealed_size(length) > channel.stored_limit(prefix_size):
         return None
 
     return int(length)

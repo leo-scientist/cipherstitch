@@ -23,6 +23,7 @@ RESEARCH_MIN_PASSWORD_STRENGTH = 3  # crypto.minpw's default
 MIN_AUDIO_DEPTH = 16
 OFF = "Off in Standard mode"
 RESEARCH_OFF = "Off in the Research parameters"
+POST_QUANTUM_OFF = f"{OFF}: post-quantum encryption is in Research mode"
 
 _UNCONVERTED_MODES = frozenset({"RGB", "RGBA"})
 _RESAMPLED_RAW_MODES = (";15", ";16")  # 16 bits per channel, or 15–16 bits per pixel

@@ -10,6 +10,7 @@ from cipherstitch.errors import (
     CipherStitchError,
     DamagedPublicKeyError,
     InvalidPublicKeyError,
+    NotAvailableError,
     UnlockError,
     WeakPasswordError,
 )
@@ -131,6 +132,24 @@ def test_standard_mode_needs_a_very_strong_passphrase(tmp_path: Path) -> None:
         service.new_private_key(path, STRONG)
 
     assert not path.exists()
+
+
+def test_only_research_mode_makes_post_quantum_keys(tmp_path: Path) -> None:
+    path = tmp_path / "me.cskey"
+
+    with pytest.raises(NotAvailableError, match=f"^{standard.POST_QUANTUM_OFF}$"):
+        service.new_private_key(path, VERY_STRONG, kind=Kind.POST_QUANTUM)
+
+    assert not path.exists()
+    assert standard.POST_QUANTUM_OFF == (
+        "Off in Standard mode: post-quantum encryption is in Research mode"
+    )
+
+    created = service.new_private_key(path, STRONG, is_research=True, kind=Kind.POST_QUANTUM)
+
+    assert created.kind is Kind.POST_QUANTUM
+    assert service.unlock_private_key(path, STRONG) == created
+    assert service.new_private_key(tmp_path / "classic.cskey", VERY_STRONG).kind is Kind.CLASSICAL
 
 
 def test_research_mode_takes_the_minimum_its_settings_set(tmp_path: Path) -> None:

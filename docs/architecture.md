@@ -38,6 +38,7 @@ flowchart TD
 | `password.py`               | the password strength the meter shows and the modes require                 |
 | `container.py`              | the stream layout, the `Channel` protocol and trial reveal                  |
 | `kdf.py`                    | the master key (Argon2id, or Research's scrypt or PBKDF2) and HKDF subkeys  |
+| `recipients/`               | public keys: Elligator 2, DHKEM and X-Wing, Kemeleon, key text and files, and a recipient frame's keys |
 | `ciphers/`                  | one module per cipher, looked up with `ciphers.get(id)`                     |
 | `payload.py`                | the hidden file record and file-name safety                                 |
 | `sizes.py`                  | sizes as the app and the advice show them                                   |
@@ -84,8 +85,10 @@ sequenceDiagram
 3. `container.hide` packs the record. With a password, it derives the keys and seals the
    header and the record. Without one, it masks the plain frame with a fresh 16-byte
    nonce. For a recipient's public key, an X25519 exchange (`recipients/frame.py`) gives
-   the keys instead, with no Argon2id. Then it calls `channel.write(prefix, body, seed)`,
-   where the prefix is the salt, the nonce or the exchange's 32-byte representative.
+   the keys instead, with no Argon2id. A post-quantum frame uses X-Wing, whose ML-KEM
+   ciphertext (`recipients/kemeleon.py` encodes it) starts the body. Then it calls
+   `channel.write(prefix, body, seed)`, where the prefix is the salt, the nonce or the
+   exchange's 32-byte representative.
 4. The channel returns an `Embedded*` object (`EmbeddedImage`, `EmbeddedAudio`, …) whose
    `save(path)` writes the result. `service._save` saves it to a hidden temporary file
    and `Path.replace`s it into place.
@@ -102,8 +105,10 @@ sequenceDiagram
 4. With a password, it then costs one Argon2id run per group that has room for a salt,
    and tries every candidate order and installed cipher on the sealed header.
 5. With a private key, it then runs one X25519 exchange per group that holds a 32-byte
-   prefix, with no Argon2id, and tries the same orders and ciphers. A private key file is
-   unlocked before the carrier is opened, at one Argon2id run (`service.PrivateKeyFile`).
+   prefix, with no Argon2id, and tries the same orders and ciphers. A post-quantum key
+   then tries the post-quantum frame in each group, with one decapsulation per order. A
+   private key file is unlocked before the carrier is opened, at one Argon2id run
+   (`service.PrivateKeyFile`).
 
 That is Standard mode's reveal, at the default parameters. It leaves out the Experimental
 methods and the sequential order (`standard.reveals`), which only Research mode hides
