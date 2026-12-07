@@ -1,5 +1,5 @@
-"""CipherStitch main window: Hide/Reveal switch, Research mode switch, the pages and the
-drag-and-drop overlay."""
+"""CipherStitch main window: Hide/Reveal switch, Research mode switch and its banner, the
+pages, the sheets over them and the drag-and-drop overlay."""
 
 import sys
 from collections.abc import Sequence
@@ -20,26 +20,24 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
-    QLabel,
     QMainWindow,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from cipherstitch import service, standard
+from cipherstitch import service
 from cipherstitch.extension_loader import Failure
-from cipherstitch.gui import theme
 from cipherstitch.gui.pages.hide_page import HidePage
+from cipherstitch.gui.pages.options_control import OptionsControl
 from cipherstitch.gui.pages.reveal_page import RevealPage
-from cipherstitch.gui.widgets.common import icon_label, label
 from cipherstitch.gui.widgets.drop_overlay import DropOverlay, DropZone, format_names
 from cipherstitch.gui.widgets.parameter_editor import ParameterEditor
+from cipherstitch.gui.widgets.research_banner import ResearchBanner
 from cipherstitch.gui.widgets.research_switch import ResearchSwitch
 from cipherstitch.gui.widgets.segmented import SegmentedControl
 from cipherstitch.gui.widgets.warning_list import WarningList
 from cipherstitch.params.settings import Settings
-from cipherstitch.password import STRENGTH_LABELS
 
 APP_NAME = "CipherStitch"
 RESEARCH_TITLE = f"{APP_NAME} — Research"
@@ -48,16 +46,6 @@ WINDOW_MIN_HEIGHT = 640
 _FRAME_MARGIN = 48  # the title bar, and a little room, above the screen's available area
 _HIDE = "hide"
 _REVEAL = "reveal"
-STANDARD_NOTE = (
-    "Recommended carriers and algorithms only · payloads up to the advised size · "
-    f"{STRENGTH_LABELS[standard.MIN_PASSWORD_STRENGTH].lower()} password required"
-)
-RESEARCH_NOTES = {
-    _HIDE: "Research mode · every algorithm and parameter unlocked · output may be easier to "
-    "detect, not for real secrets",
-    _REVEAL: "Research mode · set the method, encryption and parameters used for hiding, or "
-    "load a .csprofile",
-}
 _printed_failures: tuple[Failure, ...] = ()  # already on stderr: the loader keeps one tuple
 
 
@@ -111,10 +99,9 @@ class MainWindow(QMainWindow):
         root.setObjectName("root")
         self.mode = SegmentedControl([(_HIDE, "Hide", "eye-slash"), (_REVEAL, "Reveal", "eye")])
         self.research_switch = ResearchSwitch()
-        self.standard_note, _text = _note("shield-check", STANDARD_NOTE)
-        self.research_note, self.research_note_text = _note("flask", "")
-        self.extension_failures = WarningList(top_margin=0)  # Research mode's, under its note
-        header = QHBoxLayout()
+        self.research_banner = ResearchBanner()
+        self.extension_failures = WarningList(top_margin=0)  # Research mode's, under its banner
+        header = QHBoxLayout()  # Keys, for public keys, will go before the switch
         header.setSpacing(16)
         header.addWidget(self.mode)
         header.addStretch(1)
@@ -124,8 +111,7 @@ class MainWindow(QMainWindow):
         mode_layout.setContentsMargins(28, 20, 28, 4)
         mode_layout.setSpacing(10)
         mode_layout.addLayout(header)
-        mode_layout.addWidget(self.standard_note)
-        mode_layout.addWidget(self.research_note)
+        mode_layout.addWidget(self.research_banner)
         mode_layout.addWidget(self.extension_failures)
 
         self.hide_page = HidePage()
@@ -144,8 +130,15 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.pages, 1)
         self.setCentralWidget(root)
         self.drop_overlay = DropOverlay(root)
+
+        for control in self._option_controls():
+            control.sheet.setParent(root)  # over the header too, as the parameter editor
+            control.sheet_shown.connect(lambda is_shown: self._set_covered(is_covered=is_shown))
+
         self.parameter_editor = ParameterEditor(root)
         self._pending_profile: Path | None = None  # opened while the editor was open
+        # The Options whose sheet the editor covers, if any, and what takes the focus back.
+        self._editor_return: tuple[OptionsControl | None, QWidget] | None = None
         self.parameter_editor.closed.connect(self._on_parameters_edited)
         self.hide_page.parameters.edit.clicked.connect(self._edit_parameters)
         self.reveal_page.parameters.edit.clicked.connect(self._edit_parameters)
@@ -170,8 +163,9 @@ class MainWindow(QMainWindow):
         self.reveal_page.parameters.load_file(path)
 
     def _switch_mode(self, mode: str) -> None:
+        self.hide_page.close_options()
         self.pages.setCurrentWidget(self.hide_page if mode == _HIDE else self.reveal_page)
-        self._show_notes()
+        self._show_banner()
 
     def _show_research(self, is_research: bool) -> None:
         """Research mode loads the extensions the first time it is on (in the pages' lists),
@@ -183,7 +177,7 @@ class MainWindow(QMainWindow):
         if is_research:
             self.extension_failures.set_messages(failure_lines())
 
-        self._show_notes()
+        self._show_banner()
 
     def _form_page(self) -> HidePage | RevealPage:
         return self.hide_page if self.mode.value() == _HIDE else self.reveal_page
@@ -191,27 +185,52 @@ class MainWindow(QMainWindow):
     def _form_pages(self) -> tuple[HidePage, RevealPage]:
         return self.hide_page, self.reveal_page
 
+    def _option_controls(self) -> tuple[OptionsControl, ...]:
+        return (self.hide_page.option_control,)
+
+    def _form_control(self) -> OptionsControl | None:
+        """The shown page's Options."""
+        return self.hide_page.option_control if self.mode.value() == _HIDE else None
+
     def _edit_parameters(self) -> None:
         """The editor over the whole window, for what the shown page's choices read. Each
-        page keeps its own values: revealing needs the ones some file was hidden with."""
+        page keeps its own values: revealing needs the ones some file was hidden with. Opened
+        from the Options sheet it goes over it, and closing it goes back there; opened from
+        the Parameters popover, the focus goes back to its token."""
+        page = self._form_page()
+        control = self._form_control()
+        opener: QWidget = page.parameters.edit
+        over: OptionsControl | None = None
+
+        if control is not None and control.sheet.isVisible():
+            over = control
+            control.sheet.setEnabled(False)  # out of the Tab chain under the editor
+        elif control is not None and (token := control.close_popover()) is not None:
+            opener = control.line.button(token)
+
+        self._editor_return = (over, opener)
         self._set_covered(is_covered=True)
         self.parameter_editor.setGeometry(self._root.rect())
-        self.parameter_editor.show_for(self._form_page().parameter_scope())
+        self.parameter_editor.show_for(page.parameter_scope())
 
-    def _show_notes(self) -> None:
-        """Standard mode's note on Hide only; Research mode's on both pages, each its own."""
-        mode = self.mode.value()
+    def _show_banner(self) -> None:
+        """Research mode's banner on both pages, and under it its extensions' failures."""
         is_research = self.research_switch.isChecked()
-        self.standard_note.setVisible(mode == _HIDE and not is_research)
-        self.research_note.setVisible(is_research)
-        self.research_note_text.setText(RESEARCH_NOTES[mode])
+        self.research_banner.setVisible(is_research)
         self.extension_failures.setVisible(is_research and bool(self.extension_failures.messages()))
 
     def _on_parameters_edited(self, settings: Settings) -> None:
         page = self._form_page()  # the sheet covered the mode control: still the same page
-        self._set_covered(is_covered=False)
+        over, opener = self._editor_return or (None, page.parameters.edit)
+        self._editor_return = None
+
+        if over is None:
+            self._set_covered(is_covered=False)
+        else:
+            over.sheet.setEnabled(True)
+
         # Hiding the sheet found nothing enabled to take the focus: it stayed in a hidden row.
-        page.parameters.edit.setFocus()
+        opener.setFocus()
 
         if settings != page.parameter_scope().settings:
             page.set_settings(settings)
@@ -294,6 +313,9 @@ class MainWindow(QMainWindow):
         self.drop_overlay.setGeometry(self._root.rect())
         self.parameter_editor.setGeometry(self._root.rect())
 
+        for control in self._option_controls():
+            control.sheet.setGeometry(self._root.rect())
+
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802 (Qt override)
         if _dropped_file(event) is None or self._is_busy():
             return
@@ -346,34 +368,17 @@ class MainWindow(QMainWindow):
         if self.mode.value() == _REVEAL:
             return service.reveal_suffixes(is_research=is_research)
 
-        kinds = service.mode_carriers(is_research=is_research)
-
-        return [
-            s for kind in kinds for s in service.carrier_suffixes(kind, is_research=is_research)
-        ]
+        return self.hide_page.carrier_suffixes()
 
     def _hide_overlay(self) -> None:
         self.drop_overlay.set_active(None)
         self.drop_overlay.hide()
 
     def _is_busy(self) -> bool:
-        """Working, or editing the parameters: dropped files wait."""
+        """Working, or a sheet over the window: dropped files wait."""
         return (
             self.hide_page.footer.is_working
             or self.reveal_page.footer.is_working
             or self.parameter_editor.isVisible()
+            or any(control.sheet.isVisible() for control in self._option_controls())
         )
-
-
-def _note(icon_name: str, text: str) -> tuple[QWidget, QLabel]:
-    """A line under the header: an icon and a note, hidden until a mode shows it."""
-    note = QWidget()
-    row = QHBoxLayout(note)
-    row.setContentsMargins(0, 0, 0, 0)
-    row.setSpacing(8)
-    row.addWidget(icon_label(icon_name, theme.ACCENT_300, 14))
-    note_text = label(text, "warning")
-    row.addWidget(note_text, 1)
-    note.hide()
-
-    return note, note_text

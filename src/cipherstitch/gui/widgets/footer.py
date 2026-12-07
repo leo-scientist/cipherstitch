@@ -21,10 +21,13 @@ _MIN_HEIGHT = 68
 _PROGRESS_SCALE = 1000
 _IDLE = 0
 _WORKING = 1
-_STATUS_ICONS = {
-    "warning": ("warning-circle", theme.ACCENT_300),
-    "error": ("x-circle", theme.ACCENT_300),
-    "done": ("check-circle", theme.ACCENT),
+# Each kind of status: its icon, the icon's colour and the text's role.
+_STATUS_LOOKS = {
+    "next": ("arrow-right", theme.NEUTRAL_400, "hint"),  # what to choose or type next
+    "ready": ("check", theme.NEUTRAL_400, "hint"),
+    "warning": ("warning-circle", theme.ACCENT_300, "warning"),
+    "error": ("x-circle", theme.ACCENT_300, "warning"),
+    "done": ("check-circle", theme.ACCENT, "status"),
 }
 
 
@@ -130,11 +133,12 @@ class Footer(QWidget):
         self._fit_status()
 
     def set_status(self, kind: str, text: str, *, can_show_in_folder: bool = False) -> None:
-        name, color = _STATUS_ICONS[kind]
+        """``kind`` is ``next``, ``ready``, ``warning``, ``error`` or ``done``."""
+        name, color, role = _STATUS_LOOKS[kind]
         set_icon(self.status_icon, name, color, 15)
         self.status_icon.show()
         self.status_text.setText(text)
-        theme.set_property(self.status_text, "role", "warning" if kind != "done" else "status")
+        theme.set_property(self.status_text, "role", role)
         self.show_button.setVisible(can_show_in_folder)
         self._fit_status()
 

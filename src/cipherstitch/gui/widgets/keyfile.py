@@ -21,9 +21,10 @@ NEW_KEYFILE_NAME = "keyfile.bin"
 class KeyfileField(QWidget):
     """A compact chip that chooses the keyfile, *New keyfile…* (when hiding) and a button that
     drops it. A file that can't be a keyfile is refused as it is chosen, and a line under the
-    chip says why: wrapped, so that a long name never widens the form."""
+    chip says why (``problem_shown``): wrapped, so that a long name never widens the form."""
 
     changed = Signal()
+    problem_shown = Signal()
 
     def __init__(self, *, can_create: bool, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -97,6 +98,9 @@ class KeyfileField(QWidget):
         self.problem.setVisible(problem is not None)
         self.clear_button.setVisible(path is not None)
         self.changed.emit()
+
+        if problem is not None:
+            self.problem_shown.emit()
 
 
 def _size(path: Path) -> str:

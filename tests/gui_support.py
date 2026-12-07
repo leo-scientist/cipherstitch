@@ -1,16 +1,19 @@
 """What the GUI test modules share. Import it only after ``pytest.importorskip("PySide6")``."""
 
+import wave
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QMimeData, QPoint, QSettings, Qt, QUrl
-from PySide6.QtGui import QDragEnterEvent
+from PySide6.QtCore import QMimeData, QPoint, QRect, QSettings, Qt, QUrl
+from PySide6.QtGui import QDragEnterEvent, QScreen
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
 from cipherstitch.gui import file_dialogs, profiles, theme
 from cipherstitch.gui.main_window import MainWindow
 from cipherstitch.gui.widgets.drop_overlay import DropZone
+
+STRONG = "Correct-Horse-42!"  # very strong, as Standard mode needs
 
 
 def isolated_session(monkeypatch: pytest.MonkeyPatch, directory: Path) -> None:
@@ -57,3 +60,19 @@ def drag_enter(window: MainWindow, path: Path) -> str:
     window._hide_overlay()
 
     return caption
+
+
+def wav(path: Path) -> Path:
+    """A short mono WAV recording at ``path``."""
+    with wave.open(str(path), "wb") as recording:
+        recording.setnchannels(1)
+        recording.setsampwidth(2)
+        recording.setframerate(8000)
+        recording.writeframes(bytes(range(256)) * 250)
+
+    return path
+
+
+def screen_height(monkeypatch: pytest.MonkeyPatch, height: int) -> None:
+    """Every screen is ``height`` pixels tall, with nothing taken by a dock or a task bar."""
+    monkeypatch.setattr(QScreen, "availableGeometry", lambda _self: QRect(0, 0, 1366, height))

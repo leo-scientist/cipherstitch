@@ -1,24 +1,29 @@
-"""Password inputs: a line edit that can show its text, and the hide page's field with a
-4-segment strength meter, the key-derivation name, a passphrase suggestion and a repeat
-input."""
+"""Password inputs: a line edit that can show its text, and the Hide page's pair side by side
+(a passphrase suggestion and the eye in the first, "Repeat password" in the second) over a
+4-segment strength meter with one label: a mismatch, the mode's minimum, the suggestion's
+note, the strength and the key derivation, or a hint while empty."""
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
 from cipherstitch import kdf, service
 from cipherstitch.gui import theme
-from cipherstitch.gui.widgets.common import icon_label, label
+from cipherstitch.gui.widgets.common import label
 from cipherstitch.password import STRENGTH_LABELS, password_strength
 
 _SEGMENTS = 4
-# Fixed, so the meter keeps its length as the text changes. The longest text is "No password ·
-# PBKDF2-SHA256" (Research's crypto.kdf), 184 px in Inter at 12 px.
+# The label's least width, so the meter keeps its length while the strength changes. The
+# longest strength is "Very strong · PBKDF2-SHA256" (Research's crypto.kdf), 184 px in Inter
+# at 12 px; longer texts (the suggestion's note) take the room they need from the meter.
 _STRENGTH_LABEL_WIDTH = 190
+_WEAKEST_TYPED = 1  # a typed password reads at least "Weak", even at zxcvbn's score 0
 SUGGEST = "Suggest a passphrase"
 SUGGESTION_NOTE = (
     "Write this passphrase down or keep it in a password manager. It can't be recovered."
 )
 SUGGESTION_TIP = "The dice button suggests a passphrase that qualifies."
+MISMATCH = "The passwords don't match"
+USE_THE_DICE = "Use the dice for a strong passphrase"
 
 
 class PasswordEdit(QLineEdit):
@@ -44,7 +49,7 @@ class PasswordEdit(QLineEdit):
 class PasswordField(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.line_edit = PasswordEdit("Required")
+        self.line_edit = PasswordEdit("Password")
         self.suggest_action = self.line_edit.addAction(
             theme.icon("dice-five", theme.MUTED), QLineEdit.ActionPosition.TrailingPosition
         )
@@ -52,13 +57,26 @@ class PasswordField(QWidget):
         self.suggest_action.setToolTip(SUGGEST)
         self.suggest_action.triggered.connect(self._suggest)
         self.repeat_edit = PasswordEdit("Repeat password")
+        # One eye, in the first field, shows or hides both.
+        self.repeat_edit.visibility_toggle.setVisible(False)
+        self.line_edit.visibility_toggle.toggled.connect(
+            self.repeat_edit.visibility_toggle.setChecked
+        )
         self._segments = [QFrame() for _ in range(_SEGMENTS)]
         self.strength_label = label(role="muted")
-        self.strength_label.setFixedWidth(_STRENGTH_LABEL_WIDTH)
+        self.strength_label.setMinimumWidth(_STRENGTH_LABEL_WIDTH)
         self.strength_label.setAlignment(
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         )
+        self._min_strength = 0
+        self._needs = ""
+        self._kdf_name = kdf.Function.ARGON2ID.label
+        self._suggestion: str | None = None
 
+        fields = QHBoxLayout()
+        fields.setSpacing(8)
+        fields.addWidget(self.line_edit, 1)
+        fields.addWidget(self.repeat_edit, 1)
         meter = QHBoxLayout()
         meter.setSpacing(4)
 
@@ -67,44 +85,17 @@ class PasswordField(QWidget):
             meter.addWidget(segment, 1)
 
         row = QHBoxLayout()
-        row.setSpacing(10)
+        row.setSpacing(12)
         row.addLayout(meter, 1)
         row.addWidget(self.strength_label)
-
-        self._min_strength = 0
-        self._kdf_name = kdf.Function.ARGON2ID.label
-        self._warns_when_empty = False
-        self._min_strength_text = label(role="warning", wrap=True)
-        self.min_strength_message = QWidget()
-        message = QHBoxLayout(self.min_strength_message)
-        message.setContentsMargins(0, 0, 0, 0)
-        message.setSpacing(8)
-        message.addWidget(icon_label("shield-check", theme.ACCENT_300, 15))
-        message.addWidget(self._min_strength_text, 1)
-        self.min_strength_message.hide()
-
-        self._suggestion: str | None = None
-        self.suggestion_note = QWidget()
-        note = QHBoxLayout(self.suggestion_note)
-        note.setContentsMargins(0, 0, 0, 0)
-        note.setSpacing(8)
-        note.addWidget(icon_label("info", theme.MUTED, 15))
-        note.addWidget(label(SUGGESTION_NOTE, role="muted", wrap=True), 1)
-        self.suggestion_note.hide()
-
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(6)
-        layout.addWidget(self.line_edit)
+        layout.setSpacing(8)
+        layout.addLayout(fields)
         layout.addLayout(row)
-        layout.addWidget(self.min_strength_message)
-        layout.addWidget(self.suggestion_note)
-        layout.addWidget(self.repeat_edit)
-        self.line_edit.textChanged.connect(self._show_strength)
-        self.line_edit.textChanged.connect(self._show_suggestion_note)
-        self.line_edit.textChanged.connect(self._show_mismatch)
-        self.repeat_edit.textChanged.connect(self._show_mismatch)
-        self._show_strength("")
+        self.line_edit.textChanged.connect(self._show_state)
+        self.repeat_edit.textChanged.connect(self._show_state)
+        self._show_state()
 
     def text(self) -> str:
         return self.line_edit.text()
@@ -116,26 +107,23 @@ class PasswordField(QWidget):
         """The repeat input has text that differs from the password."""
         return bool(self.repeat_edit.text()) and not self.is_confirmed()
 
-    def set_min_strength(
-        self, strength: int, message: str, reason: str, *, warns_when_empty: bool
-    ) -> None:
-        """Require ``strength`` (0 requires nothing), shown with ``message`` while unmet:
-        from the start, or once something is typed. ``reason``, with how to get such a
-        password, is the tooltip of the message and the meter."""
+    def set_min_strength(self, strength: int, needs: str, reason: str) -> None:
+        """Require ``strength`` (0 requires nothing). While a typed password is weaker, the
+        label says so and then ``needs`` ("Standard needs very strong"). ``reason``, with how
+        to get such a password, is the tooltip of the meter."""
         self._min_strength = strength
-        self._warns_when_empty = warns_when_empty
-        self._min_strength_text.setText(message)
+        self._needs = needs
         tooltip = f"{reason} {SUGGESTION_TIP}" if reason else ""
 
-        for widget in (self.min_strength_message, *self._segments, self.strength_label):
+        for widget in (*self._segments, self.strength_label):
             widget.setToolTip(tooltip)
 
-        self._show_strength(self.text())
+        self._show_state()
 
     def set_kdf_name(self, name: str) -> None:
         """What derives the key, shown beside the strength."""
         self._kdf_name = name
-        self._show_strength(self.text())
+        self._show_state()
 
     def is_strong_enough(self) -> bool:
         return password_strength(self.text()) >= self._min_strength
@@ -146,24 +134,46 @@ class PasswordField(QWidget):
         self.line_edit.setText(self._suggestion)
         self.repeat_edit.setText(self._suggestion)
         self.line_edit.visibility_toggle.setChecked(True)
-        self._show_suggestion_note()
+        self._show_state()
 
-    def _show_suggestion_note(self) -> None:
-        """Only while the password is the suggested one: an edit forgets the suggestion."""
-        if self.text() != self._suggestion:
+    def _show_state(self) -> None:
+        """The meter and its label, and the repeat input's mismatch. An edit forgets the
+        suggestion."""
+        password = self.text()
+
+        if password != self._suggestion:
             self._suggestion = None
 
-        self.suggestion_note.setVisible(self._suggestion is not None)
-
-    def _show_mismatch(self) -> None:
-        theme.set_property(self.repeat_edit, "error", self.is_mismatched())
-
-    def _show_strength(self, password: str) -> None:
         strength = password_strength(password)
 
         for index, segment in enumerate(self._segments):
-            theme.set_property(segment, "filled", index < strength)
+            if segment.property("filled") != (index < strength):
+                theme.set_property(segment, "filled", index < strength)
 
-        self.strength_label.setText(f"{STRENGTH_LABELS[strength]} · {self._kdf_name}")
-        is_shown = bool(password) or self._warns_when_empty
-        self.min_strength_message.setVisible(is_shown and not self.is_strong_enough())
+        text, is_warning = self._strength_text(password, strength)
+        self.strength_label.setText(text)
+        role = "warning" if is_warning else "muted"
+
+        if self.strength_label.property("role") != role:
+            theme.set_property(self.strength_label, "role", role)
+
+        if self.repeat_edit.property("error") != self.is_mismatched():
+            theme.set_property(self.repeat_edit, "error", self.is_mismatched())
+
+    def _strength_text(self, password: str, strength: int) -> tuple[str, bool]:
+        """What the label says, and whether it is a warning."""
+        name = STRENGTH_LABELS[max(strength, _WEAKEST_TYPED)]
+
+        if self.is_mismatched():
+            return MISMATCH, True
+
+        if password and strength < self._min_strength:
+            return f"{name}. {self._needs}", True
+
+        if self._suggestion is not None:
+            return SUGGESTION_NOTE, False
+
+        if password:
+            return f"{name} · {self._kdf_name}", False
+
+        return USE_THE_DICE, False

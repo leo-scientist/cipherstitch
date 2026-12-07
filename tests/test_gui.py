@@ -1,7 +1,6 @@
 import json
 import re
 import threading
-import wave
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,7 +12,7 @@ pytest.importorskip("PySide6")
 
 import shiboken6
 from PySide6.QtCore import QMimeData, QPoint, QPointF, QRect, QSize, Qt, QUrl
-from PySide6.QtGui import QDropEvent, QFileOpenEvent, QScreen, QWheelEvent
+from PySide6.QtGui import QDropEvent, QFileOpenEvent, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
@@ -38,7 +37,6 @@ from cipherstitch.errors import (
 )
 from cipherstitch.gui import app, file_dialogs, profiles
 from cipherstitch.gui.main_window import (
-    RESEARCH_NOTES,
     WINDOW_MIN_HEIGHT,
     WINDOW_WIDTH,
     MainWindow,
@@ -54,13 +52,19 @@ from cipherstitch.gui.pages.reveal_page import (
     RevealPage,
 )
 from cipherstitch.gui.widgets import keyfile as keyfile_widget
+from cipherstitch.gui.widgets.capacity import CapacityMeter
 from cipherstitch.gui.widgets.common import free_path
 from cipherstitch.gui.widgets.drop_overlay import DropZone
 from cipherstitch.gui.widgets.keyfile import NEW_KEYFILE, NO_KEYFILE, KeyfileField
 from cipherstitch.gui.widgets.parameter_editor import CUSTOM
 from cipherstitch.gui.widgets.parameter_rows import EXPERIMENTAL, ParamRow
 from cipherstitch.gui.widgets.parameters import CLEAR, LOAD, format_warning
-from cipherstitch.gui.widgets.password import SUGGESTION_TIP
+from cipherstitch.gui.widgets.password import (
+    MISMATCH,
+    SUGGESTION_NOTE,
+    SUGGESTION_TIP,
+    USE_THE_DICE,
+)
 from cipherstitch.gui.widgets.picker import popover_position
 from cipherstitch.gui.widgets.toggle import ToggleSwitch
 from cipherstitch.gui.widgets.warning_list import WarningList
@@ -73,9 +77,7 @@ from cipherstitch.service import ProgressCallback
 from cipherstitch.sizes import format_size
 
 from .conftest import ImageFactory, skip_unless_method_installed
-from .gui_support import drag_enter, isolated_session, new_window
-
-STRONG = "Correct-Horse-42!"
+from .gui_support import STRONG, drag_enter, isolated_session, new_window, screen_height, wav
 
 
 @pytest.fixture
@@ -164,10 +166,11 @@ def test_hide_then_reveal_encrypted(
     hide = window.hide_page
     assert not hide.footer.primary.isEnabled()
     _fill_hide(window, make_image(), secret_file, STRONG)
-    assert "KiB" in hide.carrier_chip.meta.text()
+    assert hide.carrier_chip.meta.text() == "Photo · 96 × 72 · PNG"
+    assert hide.footer.status_text.text() == "Ready"
     assert hide.footer.primary.isEnabled()
     hide.footer.primary.click()
-    qtbot.waitUntil(lambda: hide.footer.status_text.text().startswith("Saved to"))
+    qtbot.waitUntil(lambda: hide.footer.status_text.text().startswith("Saved as"))
     assert hide.footer.show_button.isVisibleTo(hide)
     hide.footer.show_button.click()
     assert shown_in_folder == [tmp_path / "embedded.png"]
@@ -200,7 +203,7 @@ def test_hide_then_reveal_encrypted(
 @pytest.mark.parametrize(
     ("text", "is_one_line"),
     [
-        ("Saved to ~/Desktop/embedded.png", True),
+        ("Saved as embedded.png", True),
         ("note.txt already exists in " + "/a long folder name" * 16 + ". Move that file", False),
     ],
     ids=["short", "long"],
@@ -215,7 +218,7 @@ def test_the_footer_status_is_shown_whole(
     footer = hide.footer
     status = footer.status_text
     window.show()
-    hide.payload_kind.set_value("text")  # the tallest form: text box and two passwords
+    hide.payload_step.link.click()  # the tallest form: the text box and two passwords
     qtbot.waitExposed(window)
     one_line = footer.minimumHeight()
     footer.set_status("error", text)
@@ -230,7 +233,7 @@ def test_the_footer_status_is_shown_whole(
     assert status.geometry().right() < footer.primary.geometry().left()
     assert (text_height < 2 * status.fontMetrics().lineSpacing()) is is_one_line
     assert footer.height() >= footer.minimumHeight() >= text_height
-    assert hide.payload_kind.height() == hide.payload_kind.sizeHint().height()
+    assert hide.payload_step.height() == hide.payload_step.sizeHint().height()
 
     footer.set_status("warning", "Short")
     assert footer.minimumHeight() == one_line
@@ -248,7 +251,7 @@ def test_unencrypted_payload_is_warned_about_and_revealed_without_a_password(
     assert hide.no_encryption_warning.isVisibleTo(hide)
     assert not hide.password.isVisibleTo(hide)
     hide.footer.primary.click()
-    qtbot.waitUntil(lambda: hide.footer.status_text.text().startswith("Saved to"))
+    qtbot.waitUntil(lambda: hide.footer.status_text.text().startswith("Saved as"))
 
     reveal = window.reveal_page
     reveal.set_carrier_file(tmp_path / "embedded.png")
@@ -268,7 +271,7 @@ def test_a_password_typed_for_a_plain_payload_is_warned_about(
     hide = window.hide_page
     _fill_hide(window, make_image(), secret_file, None)
     hide.footer.primary.click()
-    qtbot.waitUntil(lambda: hide.footer.status_text.text().startswith("Saved to"))
+    qtbot.waitUntil(lambda: hide.footer.status_text.text().startswith("Saved as"))
     window.research_switch.click()
     reveal = window.reveal_page
     reveal.set_carrier_file(tmp_path / "embedded.png")
@@ -296,15 +299,16 @@ def test_hide_then_reveal_in_text(
     cover.write_text("Every word here can carry two bits. " * 400, encoding="utf-8")
     hide = window.hide_page
     assert hide.set_carrier_file(cover)
-    assert hide.carrier_kind.value() == CarrierKind.TEXT
+    assert hide.options().carrier == CarrierKind.TEXT
     # The custom .png follows the carrier
     assert hide._destination.path == tmp_path / "embedded.txt"
+    assert hide.carrier_chip.meta.text().startswith("Text · ")
     assert "characters · TXT" in hide.carrier_chip.meta.text()
     hide.set_payload_file(secret_file)
     _type_password(hide, STRONG)
     assert hide.footer.primary.isEnabled()
     hide.footer.primary.click()
-    qtbot.waitUntil(lambda: hide.footer.status_text.text().startswith("Saved to"))
+    qtbot.waitUntil(lambda: hide.footer.status_text.text().startswith("Saved as"))
 
     reveal = window.reveal_page
     reveal.set_carrier_file(tmp_path / "embedded.txt")
@@ -473,7 +477,8 @@ def test_a_payload_file_deleted_after_being_chosen_is_reported(
     assert not hide.footer.primary.isEnabled()
     assert hide.footer.status_text.text().startswith("Can't read secret.txt: ")
     assert "Errno" not in hide.footer.status_text.text()
-    assert hide.payload_chip.title.text() == "Drop a file here or click to choose"
+    assert hide.payload_card.isVisibleTo(hide)
+    assert not hide.payload_chip.isVisibleTo(hide)
 
     secret_file.mkdir()
     hide.text.setPlainText("x")  # any change, as typing does: the form is checked again
@@ -530,7 +535,7 @@ def test_a_custom_output_moves_on_after_each_hide(
         hide.footer.primary.click()
         qtbot.waitUntil(lambda: not hide.footer.is_working)
 
-        assert hide.footer.status_text.text().startswith("Saved to")
+        assert hide.footer.status_text.text().startswith("Saved as")
         assert hide._last_output == tmp_path / name
         assert hide._destination.path == tmp_path / following
         assert hide.output.text().endswith(following)
@@ -540,23 +545,17 @@ def test_a_custom_output_moves_on_after_each_hide(
 def test_audio_carrier_keeps_its_format(
     window: MainWindow, qtbot: QtBot, secret_file: Path, tmp_path: Path
 ) -> None:
-    cover = tmp_path / "voice.wav"
-
-    with wave.open(str(cover), "wb") as wav:
-        wav.setnchannels(1)
-        wav.setsampwidth(2)
-        wav.setframerate(8000)
-        wav.writeframes(bytes(range(256)) * 250)
-
+    cover = wav(tmp_path / "voice.wav")
     hide = window.hide_page
     assert hide.set_carrier_file(cover)
-    assert hide.carrier_kind.value() == CarrierKind.AUDIO
+    assert hide.options().carrier == CarrierKind.AUDIO
+    assert hide.carrier_chip.meta.text().startswith("Recording · ")
     assert "16-bit mono · WAV" in hide.carrier_chip.meta.text()
     assert hide._destination.path == tmp_path / "embedded.wav"
     hide.set_payload_file(secret_file)
     _type_password(hide, STRONG)
     hide.footer.primary.click()
-    qtbot.waitUntil(lambda: hide.footer.status_text.text().startswith("Saved to"))
+    qtbot.waitUntil(lambda: hide.footer.status_text.text().startswith("Saved as"))
 
     reveal = window.reveal_page
     reveal.set_carrier_file(tmp_path / "embedded.wav")
@@ -580,17 +579,18 @@ def test_document_carrier_with_whitespace_padding(
     document.save(str(cover))
     hide = window.hide_page
     assert hide.set_carrier_file(cover)
-    assert hide.carrier_kind.value() == CarrierKind.DOCUMENT
+    assert hide.options().carrier == CarrierKind.DOCUMENT
     assert hide._destination.path == tmp_path / "embedded.docx"
-    assert "holds up to 64.0 KiB" in hide.carrier_chip.meta.text()  # object stream
+    assert hide.carrier_chip.meta.text().startswith("Document · ")
+    assert hide.capacity.used.text() == "Holds up to 64.0 KiB"  # object stream
     hide.method.set_method(MethodId.WHITESPACE)
-    assert "holds up to 480 B" in hide.carrier_chip.meta.text()
-    hide.payload_kind.set_value("text")
+    assert hide.capacity.used.text() == "Holds up to 480 B"
+    hide.payload_step.link.click()
     hide.text.setPlainText("Meet at nine.")
     _type_password(hide, STRONG)
     assert "of 480 B" in hide.capacity.used.text()
     hide.footer.primary.click()
-    qtbot.waitUntil(lambda: hide.footer.status_text.text().startswith("Saved to"))
+    qtbot.waitUntil(lambda: hide.footer.status_text.text().startswith("Saved as"))
 
     reveal = window.reveal_page
     reveal.set_carrier_file(tmp_path / "embedded.docx")
@@ -617,7 +617,7 @@ def test_method_needing_a_missing_extra_keeps_the_carrier(
     )
     hide.method.set_method(MethodId.WHITESPACE)  # needs python-docx
     assert hide.carrier_path == cover
-    assert "holds up to 64.0 KiB" in hide.carrier_chip.meta.text()
+    assert hide.carrier_chip.meta.text().startswith("Document · ")
     assert "Whitespace padding needs the documents extra" in hide.footer.status_text.text()
 
 
@@ -641,7 +641,7 @@ def test_method_that_cannot_read_the_file_keeps_the_carrier(
     assert hide.carrier_path == cover
     hide.method.set_method(MethodId.OBJECT_STREAM)
     assert hide.carrier_path == cover
-    assert "holds up to 64.0 KiB" in hide.carrier_chip.meta.text()
+    assert hide.capacity.used.text() == "Holds up to 64.0 KiB"
 
 
 def test_app_icon_is_set(window: MainWindow) -> None:
@@ -722,7 +722,7 @@ def test_a_carrier_is_compressed_in_the_background(
         release.set()
         qtbot.waitUntil(lambda: not hide._carrier.compressions.is_running)
 
-    assert hide.carrier_chip.meta.text() == "192 × 128 · CR2 · holds up to 2.5 KiB"
+    assert hide.carrier_chip.meta.text() == "Photo · 192 × 128 · CR2"
     assert hide.footer.primary.isEnabled()
     assert (threads[0] != threading.main_thread().name) is is_compressed
 
@@ -753,14 +753,15 @@ def test_new_research_settings_compress_the_carrier_again_in_the_background(
 
     qtbot.waitUntil(lambda: not hide._carrier.compressions.is_running)
 
-    assert "holds up to" in hide.carrier_chip.meta.text()
+    assert hide.carrier_chip.meta.text().startswith("Photo · ")
+    assert hide.capacity.used.text().startswith("Holds up to ")
     assert len(threads) == 2
     assert threading.main_thread().name not in threads
 
 
 @pytest.mark.usefixtures("research")
 def test_the_carrier_capacity_follows_the_research_settings(
-    window: MainWindow, make_image: ImageFactory
+    window: MainWindow, make_image: ImageFactory, secret_file: Path
 ) -> None:
     hide = window.hide_page
     cover = make_image(size=(320, 240))
@@ -770,8 +771,11 @@ def test_the_carrier_capacity_follows_the_research_settings(
     details = service.describe_carrier(cover, CarrierKind.IMAGE, MethodId.LSB, fill)
 
     assert details.capacity is not None
-    assert hide.carrier_chip.meta.text().endswith(f"holds up to {format_size(details.capacity)}")
-    assert f"of {format_size(details.capacity)}" in hide.capacity.used.text()
+    assert hide.capacity.used.text() == f"Holds up to {format_size(details.capacity)}"
+
+    hide.set_payload_file(secret_file)
+
+    assert hide.capacity.used.text().endswith(f" of {format_size(details.capacity)}")
 
 
 def test_choosing_a_raw_shows_dct(
@@ -840,7 +844,7 @@ def test_a_precover_written_again_is_compressed_again(
 
     if not is_written_while_compressing:
         release.set()
-        qtbot.waitUntil(lambda: hide.carrier_chip.meta.text() == "7 bytes · holds up to 2.5 KiB")
+        qtbot.waitUntil(lambda: hide.carrier_chip.meta.text() == "Photo · 7 bytes")
         release.clear()
 
     carrier.write_bytes(b"edited picture")
@@ -856,10 +860,10 @@ def test_a_precover_written_again_is_compressed_again(
         assert hide._carrier.compressions.is_running
 
     release.set()
-    qtbot.waitUntil(lambda: hide.carrier_chip.meta.text() == "14 bytes · holds up to 2.5 KiB")
+    qtbot.waitUntil(lambda: hide.carrier_chip.meta.text() == "Photo · 14 bytes")
 
     assert not hide._carrier.compressions.is_running
-    assert hide.footer.status_text.text() == ""
+    assert hide.footer.status_text.text() == "Ready"
     assert hide.footer.primary.isEnabled()
     assert compressions == ["cover.png", "cover.png"]
 
@@ -902,9 +906,9 @@ def test_compressions_run_one_at_a_time_and_only_the_latest_request_waits(
     assert compressed == [Settings(), Settings.of({"pre.q": 70})]
     assert hide._carrier.compressed is not None
     assert hide._carrier.compressed[1] == Settings.of({"pre.q": 70})
-    assert hide.carrier_chip.meta.text() == "192 × 128 · PNG · holds up to 2.5 KiB"
+    assert hide.carrier_chip.meta.text() == "Photo · 192 × 128 · PNG"
     assert hide.footer.primary.isEnabled() is False  # no payload yet
-    assert hide.footer.status_text.text() == ""
+    assert hide.footer.status_text.text() == "Choose what to hide"
 
 
 @pytest.mark.parametrize(
@@ -974,7 +978,7 @@ def test_a_method_that_cannot_use_the_carrier_says_why_once(
 
     hide.method.set_method(MethodId.LSB)
 
-    assert hide.footer.status_text.text() == ""
+    assert hide.footer.status_text.text() == "Ready"
     assert hide.footer.primary.isEnabled()
 
 
@@ -993,10 +997,11 @@ def test_a_method_for_another_format_is_shown_but_blocked(
 def test_payload_too_large(window: MainWindow, make_image: ImageFactory) -> None:
     hide = window.hide_page
     hide.set_carrier_file(make_image(size=(8, 8)))
-    hide.payload_kind.set_value("text")
+    hide.payload_step.link.click()
     hide.text.setPlainText("x" * 500)
     _type_password(hide, STRONG)
-    assert "too large for this carrier" in hide.footer.status_text.text()
+    assert hide.footer.status_text.text() == "Too big for this carrier"
+    assert re.fullmatch(r"Payload is .+ too large for this carrier", hide.advice.messages()[0])
     assert hide.capacity.bar.property("over") is True
     assert not hide.footer.primary.isEnabled()
 
@@ -1049,7 +1054,9 @@ def test_cipher_popover_lists_every_cipher_and_picks_one(window: MainWindow) -> 
 
 
 @pytest.mark.usefixtures("research")
-def test_method_popover_lists_the_carrier_methods_and_picks_one(window: MainWindow) -> None:
+def test_method_popover_lists_the_carrier_methods_and_picks_one(
+    window: MainWindow, tmp_path: Path
+) -> None:
     hide = window.hide_page
     field = hide.method
     field.set_method(MethodId.DCT)
@@ -1062,7 +1069,9 @@ def test_method_popover_lists_the_carrier_methods_and_picks_one(window: MainWind
     captions = [label.text() for label in popover.detail.findChildren(QLabel)]
     assert {"Secret order with a password", "Capacity up to 2.4 bits per pixel"} <= set(captions)
 
-    hide.carrier_kind.set_value(CarrierKind.TEXT)
+    text = tmp_path / "notes.txt"
+    text.write_text("Lanterns over the harbour. " * 40, encoding="utf-8")
+    hide.set_carrier_file(text)  # the file decides the kind, and the kind the methods
     assert popover.list.count() == 1
     assert hide.options().method == MethodId.ZERO_WIDTH
 
@@ -1084,52 +1093,72 @@ def test_options_that_cannot_work_are_greyed_out_with_the_reason(
     assert hide.options().method == MethodId.LSB
 
 
-def test_capacity_mentions_the_encryption_overhead_only_when_encrypting(
-    window: MainWindow,
-) -> None:
-    hide = window.hide_page
+def test_the_meter_says_how_much_of_the_limit_the_payload_takes(qtbot: QtBot) -> None:
+    """Standard's limit is the advised size, its "safe size"; Research's the capacity. The
+    percent is of that limit, the bar of the whole capacity."""
+    meter = CapacityMeter()
+    qtbot.addWidget(meter)
+    cases = [
+        ((0, 20_000, 2_000), ("Holds up to 2.0 KiB safely", "")),
+        ((500, 20_000, 2_000), ("500 B of 2.0 KiB safe size", "25%")),
+        ((0, 20_000, None), ("Holds up to 19.5 KiB", "")),
+        ((100, 20_000, None), ("100 B of 19.5 KiB", "<1%")),
+        ((100, None, None), ("100 B · capacity unknown", "")),
+        ((0, None, None), ("Capacity unknown", "")),
+    ]
 
-    assert "with encryption overhead" in hide.capacity.used.text()
+    for (used, total, limit), expected in cases:
+        meter.show_estimate(used, total, limit=limit, advised=2_000)
 
-    hide.cipher.set_cipher(CipherId.NONE)
+        assert (meter.used.text(), meter.percent.text()) == expected
 
-    assert "encryption" not in hide.capacity.used.text()
+    meter.show_estimate(500, 20_000, limit=2_000, advised=2_000)
+
+    assert meter.bar.value() == 25  # of 1000: the share of the whole capacity
 
 
-def test_detection_row_lists_the_risks_and_tints_the_meter(
+def test_the_advice_lists_the_risks_and_tints_the_meter(
     window: MainWindow, make_image: ImageFactory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The carrier card's advice lines are the risks the service gives. Over Standard's
+    limit, which is the advised size, the limit's advice replaces the size's."""
     hide = window.hide_page
     large = tmp_path / "large.bin"
     large.write_bytes(bytes(9000))  # the cover is advised 1.5 KiB
 
-    assert not hide.detection.isVisibleTo(hide)
+    assert not hide.advice.isVisibleTo(hide)
 
     hide.set_carrier_file(make_image("cover.png", size=(256, 192)))
     hide.set_payload_file(large)
-    found = hide.detection.messages()
 
-    assert hide.detection.isVisibleTo(hide)
-    assert hide.detection_label.isVisibleTo(hide)
+    assert hide.advice.messages() == (
+        "Too big to hide safely in this photo. Keep it under 1.5 KiB, or choose a larger photo.",
+    )
+    assert hide.footer.status_text.text() == "Too big for this carrier"
+
+    window.research_switch.click()
+    found = hide.advice.messages()
+
+    assert hide.advice.isVisibleTo(hide)
     assert found[0].startswith("The payload takes 8.9 KiB of the carrier")  # with the overhead
     assert found[0].endswith("Keep it to 1.5 KiB or less.")
     assert hide.capacity.bar.property("conspicuous") is True
     assert hide.capacity.limit_marks.isVisibleTo(hide)
 
     hide.text.setPlainText("hi")
-    hide.payload_kind.set_value("text")
+    hide.payload_step.link.click()  # the message instead of the file
 
-    assert not hide.detection.isVisibleTo(hide)
+    assert not hide.advice.isVisibleTo(hide)
     assert hide.capacity.bar.property("conspicuous") is False
 
-    hide.payload_kind.set_value("file")
+    hide.payload_step.link.click()
 
-    assert hide.detection.isVisibleTo(hide)
+    assert hide.advice.isVisibleTo(hide)
 
     monkeypatch.setattr(catalog.Requirement, "is_installed", property(lambda _self: False))
     hide.cipher.set_cipher(CipherId.XCHACHA20)  # its extra is missing: nothing to advise on
 
-    assert not hide.detection.isVisibleTo(hide)
+    assert not hide.advice.isVisibleTo(hide)
 
 
 @pytest.mark.qt_log_level_fail("WARNING")
@@ -1285,7 +1314,7 @@ def test_cancel_returns_to_the_form_at_once_and_saves_nothing(
     resume.set()
     qtbot.waitUntil(lambda: not hide._tasks)
     assert not (tmp_path / "embedded.png").exists()
-    assert hide.footer.status_text.text() == ""
+    assert hide.footer.status_text.text() == "Ready"
 
 
 @pytest.mark.usefixtures("research")
@@ -1414,18 +1443,23 @@ def test_background_task_drops_the_outcome_once_cancelled(qtbot: QtBot, raises: 
 
 
 def test_password_field_names_the_key_derivation(window: MainWindow) -> None:
-    label = window.hide_page.password.strength_label
+    field = window.hide_page.password
+    label = field.strength_label
     window.hide_page.set_settings(Settings.of({"crypto.kdf": "scrypt"}))
 
-    assert label.text() == "No password · Argon2id"  # Standard ignores the settings
+    assert label.text() == USE_THE_DICE  # empty: no strength to name yet
+
+    field.line_edit.setText(STRONG)
+
+    assert label.text() == "Very strong · Argon2id"  # Standard ignores the settings
 
     window.research_switch.click()
 
-    assert label.text() == "No password · scrypt"
+    assert label.text() == "Very strong · scrypt"
 
     window.hide_page.set_settings(Settings())
 
-    assert label.text() == "No password · Argon2id"
+    assert label.text() == "Very strong · Argon2id"
 
 
 @pytest.mark.usefixtures("research")
@@ -1450,8 +1484,10 @@ def test_hide_needs_the_password_repeated(
     hide.set_payload_file(secret_file)
     hide.password.line_edit.setText(STRONG)
     assert not hide.footer.primary.isEnabled()
+    assert hide.footer.status_text.text() == "Enter the password twice"
     hide.password.repeat_edit.setText("Correct-Horse-43!")
-    assert hide.footer.status_text.text() == "Passwords do not match"
+    assert hide.footer.status_text.text() == "Enter the password twice"
+    assert hide.password.strength_label.text() == MISMATCH
     assert hide.password.repeat_edit.property("error") is True
     assert not hide.footer.primary.isEnabled()
     hide.password.repeat_edit.setText(STRONG)
@@ -1459,27 +1495,22 @@ def test_hide_needs_the_password_repeated(
     assert hide.footer.primary.isEnabled()
 
 
-def _screen_height(monkeypatch: pytest.MonkeyPatch, height: int) -> None:
-    """Every screen is ``height`` pixels tall, with nothing taken by a dock or a task bar."""
-    monkeypatch.setattr(QScreen, "availableGeometry", lambda _self: QRect(0, 0, 800, height))
-
-
 @pytest.mark.usefixtures("research")
 def test_the_window_grows_with_the_form_while_the_screen_has_room(
     window: MainWindow, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _screen_height(monkeypatch, 2000)
+    screen_height(monkeypatch, 2000)
     window.show()
     hide = window.hide_page
     bar = hide.scroll_area.verticalScrollBar()
-    qtbot.waitUntil(lambda: window.height() > WINDOW_MIN_HEIGHT and bar.maximum() == 0)
+    qtbot.waitUntil(lambda: window.height() >= WINDOW_MIN_HEIGHT and bar.maximum() == 0)
     before = window.height()
-    hide.payload_kind.set_value("text")  # taller: the text box and two passwords
+    hide.payload_step.link.click()  # taller: the text box instead of the drop card
     qtbot.waitUntil(lambda: window.height() > before)
 
     assert bar.maximum() == 0
     assert window.minimumHeight() == WINDOW_MIN_HEIGHT
-    assert hide.payload_kind.height() == hide.payload_kind.sizeHint().height()
+    assert hide.payload_step.height() == hide.payload_step.sizeHint().height()
 
     window.resize(WINDOW_WIDTH, WINDOW_MIN_HEIGHT)  # by hand: it stays
     qtbot.waitUntil(lambda: bar.maximum() > 0)
@@ -1519,10 +1550,10 @@ def test_on_a_short_screen_the_form_scrolls_and_the_footer_stays(
 ) -> None:
     """A 600 px screen (a small laptop) gets a window it can hold: the rows keep their
     heights inside the scroll area, and the action stays in view."""
-    _screen_height(monkeypatch, 600)
+    screen_height(monkeypatch, 600)
     window.show()
     hide = window.hide_page
-    hide.payload_kind.set_value("text")
+    hide.payload_step.link.click()
     window.resize(WINDOW_WIDTH, 600)
     bar = hide.scroll_area.verticalScrollBar()
     qtbot.waitUntil(lambda: bar.maximum() > 0)
@@ -1532,12 +1563,12 @@ def test_on_a_short_screen_the_form_scrolls_and_the_footer_stays(
     assert window.minimumHeight() < 600
     assert hide.footer.isVisible()
     assert footer_bottom <= window.height()
-    assert hide.payload_kind.height() == hide.payload_kind.sizeHint().height()
+    assert hide.payload_step.height() == hide.payload_step.sizeHint().height()
     assert hide.body.height() > hide.scroll_area.viewport().height()
 
 
-def test_the_payload_chip_works_by_keyboard(
-    window: MainWindow, monkeypatch: pytest.MonkeyPatch
+def test_the_drop_cards_and_the_payload_chip_work_by_keyboard(
+    window: MainWindow, monkeypatch: pytest.MonkeyPatch, secret_file: Path
 ) -> None:
     hide = window.hide_page
     asked: list[str] = []
@@ -1550,13 +1581,23 @@ def test_the_payload_chip_works_by_keyboard(
     dialog = SimpleNamespace(getOpenFileName=open_file)
     monkeypatch.setattr(file_dialogs, "QFileDialog", dialog)
 
-    assert hide.payload_chip.focusPolicy() == Qt.FocusPolicy.StrongFocus
+    assert hide.payload_card.focusPolicy() & Qt.FocusPolicy.TabFocus
 
-    QTest.keyClick(hide.payload_chip, Qt.Key.Key_Space)
-    QTest.keyClick(hide.payload_chip, Qt.Key.Key_Return)
-    QTest.keyClick(hide.payload_chip, Qt.Key.Key_Tab)
+    QTest.keyClick(hide.payload_card, Qt.Key.Key_Space)
+    QTest.keyClick(hide.carrier_drop, Qt.Key.Key_Space)
 
-    assert asked == ["Choose file to hide", "Choose file to hide"]
+    assert asked == ["Choose file to hide", "Choose carrier"]
+
+    hide.set_payload_file(secret_file)
+    remove = hide.payload_chip.button
+    assert remove is not None
+
+    assert remove.accessibleName() == "Remove file"
+
+    QTest.keyClick(remove, Qt.Key.Key_Space)
+
+    assert hide.payload_path is None
+    assert hide.payload_card.isVisibleTo(hide)
     assert hide.carrier_chip.focusPolicy() == Qt.FocusPolicy.NoFocus  # its button has the focus
 
 
@@ -1564,7 +1605,9 @@ def test_icon_only_buttons_say_what_they_do(window: MainWindow) -> None:
     buttons = [b for b in window.findChildren(QPushButton) if b.property("variant") == "icon"]
     suggest = window.hide_page.password.suggest_action
 
-    assert len(buttons) == 5  # both folders, the Hide keyfile's new and clear, the Reveal's clear
+    # Both folders, the Hide keyfile's new and clear, the Reveal's clear, the payload's remove
+    # and the option popover's close.
+    assert len(buttons) == 7
     assert all(b.toolTip() and b.accessibleName() == b.toolTip() for b in buttons)
     assert suggest.text() == suggest.toolTip() == "Suggest a passphrase"
 
@@ -1587,7 +1630,7 @@ def test_return_in_a_password_field_runs_the_action_when_it_can(
 
     hide.set_payload_file(secret_file)
     QTest.keyClick(hide.password.repeat_edit, Qt.Key.Key_Return)
-    qtbot.waitUntil(lambda: hide.footer.status_text.text().startswith("Saved to"))
+    qtbot.waitUntil(lambda: hide.footer.status_text.text().startswith("Saved as"))
 
     reveal.set_carrier_file(tmp_path / "embedded.png")
     reveal.password.setText(STRONG)
@@ -1599,14 +1642,18 @@ def test_return_in_a_password_field_runs_the_action_when_it_can(
 
 def test_password_inputs_can_show_their_text(window: MainWindow) -> None:
     hide_field = window.hide_page.password
+    repeat = hide_field.repeat_edit
 
-    for edit in (hide_field.line_edit, hide_field.repeat_edit, window.reveal_page.password):
+    for edit in (hide_field.line_edit, window.reveal_page.password):
         assert edit.echoMode() == QLineEdit.EchoMode.Password
         edit.visibility_toggle.trigger()
         assert edit.echoMode() == QLineEdit.EchoMode.Normal
         assert edit.visibility_toggle.toolTip() == "Hide password"
+        assert repeat.echoMode() == hide_field.line_edit.echoMode()  # the first eye shows both
         edit.visibility_toggle.trigger()
         assert edit.echoMode() == QLineEdit.EchoMode.Password
+
+    assert not repeat.visibility_toggle.isVisible()
 
 
 def test_a_suggested_passphrase_fills_both_inputs_and_shows(window: MainWindow) -> None:
@@ -1618,12 +1665,16 @@ def test_a_suggested_passphrase_fills_both_inputs_and_shows(window: MainWindow) 
     assert len(suggestion.split(" ")) == passphrase.WORD_COUNT
     assert field.repeat_edit.text() == suggestion
     assert field.line_edit.echoMode() == QLineEdit.EchoMode.Normal
-    assert field.strength_label.text().startswith("Very strong")
-    assert not field.suggestion_note.isHidden()
+    assert field.repeat_edit.echoMode() == QLineEdit.EchoMode.Normal  # one eye shows both
+    assert field.strength_label.text() == SUGGESTION_NOTE
 
     field.line_edit.setText(f"{suggestion}!")
 
-    assert field.suggestion_note.isHidden()
+    assert field.strength_label.text() == MISMATCH
+
+    field.repeat_edit.setText(f"{suggestion}!")
+
+    assert field.strength_label.text() == "Very strong · Argon2id"
 
 
 def _choose_keyfile(monkeypatch: pytest.MonkeyPatch, field: KeyfileField, path: Path) -> None:
@@ -1649,7 +1700,7 @@ def test_a_keyfile_hides_and_reveals(
     assert hide.options().keyfile == key
 
     hide.footer.primary.click()
-    qtbot.waitUntil(lambda: hide.footer.status_text.text().startswith("Saved to"))
+    qtbot.waitUntil(lambda: hide.footer.status_text.text().startswith("Saved as"))
     window.mode.set_value("reveal")
     reveal = window.reveal_page
     reveal.set_carrier_file(tmp_path / "embedded.png")
@@ -1718,12 +1769,15 @@ def test_the_keyfile_rows_follow_encryption(
     keyfiles.create(key)
     hide, reveal = window.hide_page, window.reveal_page
     _choose_keyfile(monkeypatch, hide.keyfile, key)
+    sheet, line = hide.option_control.sheet, hide.option_control.line
 
-    assert not hide.keyfile.isHidden()
+    assert sheet.is_row_visible("keyfile")
+    assert line.button("keyfile").text() == "Keyfile"
 
     hide.cipher.set_cipher(CipherId.NONE)
 
-    assert hide.keyfile.isHidden()
+    assert not sheet.is_row_visible("keyfile")
+    assert "keyfile" not in [token.id for token in line.tokens()]
     assert hide.options().keyfile is None
 
     _choose(reveal, cipher=CipherId.NONE)
@@ -1824,7 +1878,7 @@ def test_research_reveal_needs_the_settings_the_hiding_used(
     hide.set_settings(hidden_with)
     _fill_hide(window, make_image(), secret_file, STRONG)
     hide.footer.primary.click()
-    qtbot.waitUntil(lambda: hide.footer.status_text.text().startswith("Saved to"))
+    qtbot.waitUntil(lambda: hide.footer.status_text.text().startswith("Saved as"))
     window.mode.set_value("reveal")
     reveal.set_carrier_file(tmp_path / "embedded.png")
     reveal.password.setText(STRONG)
@@ -1878,33 +1932,38 @@ def test_research_mode_is_off_at_every_launch(window: MainWindow, qtbot: QtBot) 
     assert not reopened.hide_page.options().is_research
 
 
-def test_the_switch_shows_on_both_pages_with_each_modes_note(window: MainWindow) -> None:
-    assert window.standard_note.isVisibleTo(window)
-    assert not window.research_note.isVisibleTo(window)
+def test_research_shows_its_banner_on_both_pages(window: MainWindow) -> None:
+    switch, banner = window.research_switch, window.research_banner
+
+    assert switch.text() == "Research"
+    assert switch.toolTip() == "Every algorithm and parameter. Output may be easier to detect."
+    assert not banner.isVisibleTo(window)  # Standard has no note at all
 
     window.mode.set_value("reveal")
 
-    assert window.research_switch.isVisibleTo(window)
-    assert not window.standard_note.isVisibleTo(window)
+    assert switch.isVisibleTo(window)
+    assert not banner.isVisibleTo(window)
 
-    window.research_switch.click()
+    switch.click()
 
-    assert window.research_note.isVisibleTo(window)
-    assert window.research_note_text.text() == RESEARCH_NOTES["reveal"]
+    assert banner.isVisibleTo(window)
+    assert banner.text.text().startswith("Research mode. Every algorithm is unlocked")
 
     window.mode.set_value("hide")
 
-    assert window.research_note_text.text() == RESEARCH_NOTES["hide"]
-    assert not window.standard_note.isVisibleTo(window)
+    assert banner.isVisibleTo(window)
+
+    switch.click()
+
+    assert not banner.isVisibleTo(window)
 
 
 def test_standard_mode_lists_only_what_it_offers(window: MainWindow) -> None:
     hide = window.hide_page
-    shown = [kind for kind in CarrierKind if hide.carrier_kind.button(kind).isVisibleTo(hide)]
     methods, ciphers = hide.method.popover.list, hide.cipher.popover.list
 
-    assert shown == [CarrierKind.IMAGE, CarrierKind.AUDIO]
-    assert hide.carrier_kind.button(CarrierKind.AUDIO).property("segPos") == "last"
+    assert hide.carrier_step.note.text() == "Photo or audio"
+    assert ".webp" not in hide.carrier_suffixes()
     assert [_texts(methods.itemWidget(methods.item(i)))[0] for i in range(methods.count())] == [
         "LSB",
         "DCT coefficients (JPEG)",
@@ -1914,21 +1973,26 @@ def test_standard_mode_lists_only_what_it_offers(window: MainWindow) -> None:
     window.research_switch.click()
     replacement = methods.item(2)
 
-    assert all(hide.carrier_kind.button(kind).isVisibleTo(hide) for kind in CarrierKind)
-    assert hide.carrier_kind.button(CarrierKind.AUDIO).property("segPos") == "mid"
+    assert hide.carrier_step.note.text() == "Photo, audio, PDF, DOCX or text"
+    assert {".webp", ".pdf", ".txt"} <= set(hide.carrier_suffixes())
     assert (methods.count(), ciphers.count()) == (3, len(CipherId))
     assert replacement.flags() & Qt.ItemFlag.ItemIsEnabled
     assert _texts(methods.itemWidget(replacement))[-1] == "Experimental"
 
 
 def test_switching_to_standard_moves_to_what_it_offers(window: MainWindow, tmp_path: Path) -> None:
+    """A carrier of a kind Standard doesn't take is forgotten, and the kind is images again."""
     hide = window.hide_page
     window.research_switch.click()
-    hide.carrier_kind.set_value(CarrierKind.DOCUMENT)
+    text = tmp_path / "notes.txt"
+    text.write_text("Lanterns over the harbour. " * 40, encoding="utf-8")
+    hide.set_carrier_file(text)
     hide.cipher.set_cipher(CipherId.FERNET)
+
+    assert hide.options().carrier == CarrierKind.TEXT
+
     window.research_switch.click()
     options = hide.options()
-    document = hide.carrier_kind.button(CarrierKind.DOCUMENT)
 
     assert (options.carrier, options.method, options.cipher) == (
         CarrierKind.IMAGE,
@@ -1936,30 +2000,28 @@ def test_switching_to_standard_moves_to_what_it_offers(window: MainWindow, tmp_p
         CipherId.AES_GCM,
     )
     assert not options.is_research
-    assert not document.isVisibleTo(hide)
-    assert "PNG · BMP · TIF · TIFF · JPG · JPEG" in hide.carrier_chip.meta.text()
+    assert hide.carrier_path is None
+    assert hide.carrier_drop.isVisibleTo(hide)
 
     docx = tmp_path / "a.docx"
     docx.write_bytes(b"docx")
 
     assert not hide.set_carrier_file(docx)
-    assert hide.carrier_kind.value() == CarrierKind.IMAGE
+    assert hide.options().carrier == CarrierKind.IMAGE
     assert hide.footer.status_text.text() == standard.carrier_reason(CarrierKind.DOCUMENT)
 
     window.research_switch.click()
 
-    assert document.isVisibleTo(hide)
     assert hide.options().cipher == CipherId.AES_GCM
     assert hide.options().is_research
-    assert "WEBP" in hide.carrier_chip.meta.text()
 
 
 def test_switching_to_standard_moves_to_a_method_that_can_run(
-    window: MainWindow, make_image: ImageFactory
+    window: MainWindow, make_image: ImageFactory, tmp_path: Path
 ) -> None:
     hide = window.hide_page
     window.research_switch.click()
-    hide.carrier_kind.set_value(CarrierKind.AUDIO)
+    hide.set_carrier_file(wav(tmp_path / "voice.wav"))
     hide.method.set_method(MethodId.PHASE_CODING)
     hide.cipher.set_cipher(CipherId.NONE)
     window.research_switch.click()
@@ -2019,7 +2081,7 @@ def test_switching_to_standard_while_hiding_shows_once_done(
     assert not hide.footer.primary.isEnabled()
 
     if outcome == "succeeded":
-        assert hide.footer.status_text.text().startswith("Saved to")
+        assert hide.footer.status_text.text().startswith("Saved as")
     elif outcome == "failed":
         assert hide.footer.status_text.text() == "Hiding failed"
 
@@ -2081,12 +2143,12 @@ def test_standard_mode_greys_out_a_cover_it_refuses(
 def test_standard_capacity_limit(window: MainWindow, make_image: ImageFactory) -> None:
     hide = window.hide_page
     hide.set_carrier_file(make_image(size=(320, 240)))  # 20 144 bytes, 1 933 advised
-    hide.payload_kind.set_value("text")
+    hide.payload_step.link.click()
     hide.text.setPlainText("x" * 500)
     _type_password(hide, STRONG)
 
-    assert "of 2.4 KiB allowed (capacity 19.7 KiB)" in hide.capacity.used.text()
-    assert hide.capacity.percent.text() == "3%"  # of the whole capacity: of the limit, about 23%
+    assert hide.capacity.used.text().endswith(" of 2.4 KiB safe size")
+    assert hide.capacity.percent.text() == "23%"  # of the limit, the advised size
     assert hide.capacity.limit_marks.isVisibleTo(hide)
     assert hide.capacity.limit_marks._is_hatched
     assert not hide.capacity.limit_marks.grab().isNull()
@@ -2094,70 +2156,71 @@ def test_standard_capacity_limit(window: MainWindow, make_image: ImageFactory) -
 
     hide.text.setPlainText("x" * 10_000)
 
-    assert hide.footer.status_text.text().endswith("over the advised 2.4 KiB for this carrier")
+    assert hide.footer.status_text.text() == "Too big for this carrier"
+    assert hide.advice.messages()[0] == (
+        "Too big to hide safely in this photo. Keep it under 2.4 KiB, or choose a larger photo."
+    )
     assert hide.capacity.bar.property("over") is True
-    assert hide.capacity.percent.text() == "50%"
+    assert hide.capacity.percent.text() == "411%"
+    assert hide.capacity.bar.value() == 500  # half the whole capacity
     assert not hide.footer.primary.isEnabled()
 
     window.research_switch.click()
 
-    assert "allowed" not in hide.capacity.used.text()
+    assert hide.capacity.used.text().endswith(" of 19.7 KiB")
     assert hide.capacity.limit_marks.isVisibleTo(hide)  # the advised size, no longer a limit
     assert not hide.capacity.limit_marks._is_hatched
     assert hide.capacity.bar.property("conspicuous") is True
     assert hide.footer.primary.isEnabled()
 
 
-def test_standard_warns_of_a_weak_password_at_once_and_research_once_typed(
+def test_the_strength_label_says_what_the_password_lacks(
     window: MainWindow, make_image: ImageFactory, secret_file: Path
 ) -> None:
-    """Research's minimum is its ``crypto.minpw`` parameter, Strong by default."""
+    """Standard needs a very strong password, Research its ``crypto.minpw`` parameter, Strong
+    by default. While the field is empty the label points at the dice."""
     hide = window.hide_page
-    message = hide.password.min_strength_message
+    label = hide.password.strength_label
     _fill_hide(window, make_image(size=(320, 240)), secret_file, "")
 
-    assert message.isVisibleTo(hide)
-    assert _texts(message) == [
-        standard.weak_password(standard.MIN_PASSWORD_STRENGTH, is_research=False)
-    ]
-
-    _type_password(hide, STRONG)
-
-    assert not message.isVisibleTo(hide)
-    assert hide.footer.primary.isEnabled()
-
-    window.research_switch.click()
-    _type_password(hide, "")
-
-    assert not message.isVisibleTo(hide)
+    assert label.text() == USE_THE_DICE
+    assert hide.footer.status_text.text() == "Enter the password twice"
 
     _type_password(hide, "weak")
 
-    assert _texts(message) == [
-        standard.weak_password(standard.RESEARCH_MIN_PASSWORD_STRENGTH, is_research=True)
-    ]
+    assert label.text() == "Weak. Standard needs very strong"
+    assert label.property("role") == "warning"
+    assert hide.footer.status_text.text() == "Choose a stronger password"
+
+    _type_password(hide, STRONG)
+
+    assert label.text() == "Very strong · Argon2id"
+    assert label.property("role") == "muted"
+    assert hide.footer.primary.isEnabled()
+
+    window.research_switch.click()
+    _type_password(hide, "weak")
+
+    assert label.text() == "Weak. Needs strong"
     assert not hide.footer.primary.isEnabled()
 
     hide.set_settings(Settings.of({"crypto.minpw": 0}))
 
-    assert not message.isVisibleTo(hide)
+    assert label.text() == "Weak · Argon2id"
     assert hide.footer.primary.isEnabled()
 
 
 def test_hovering_the_password_minimum_explains_the_mode(window: MainWindow) -> None:
     field = window.hide_page.password
     reason = standard.password_minimum(standard.MIN_PASSWORD_STRENGTH, is_research=False)
-    tooltips = {
-        widget.toolTip()
-        for widget in (field.min_strength_message, *field._segments, field.strength_label)
-    }
+    tooltips = {widget.toolTip() for widget in (*field._segments, field.strength_label)}
 
     assert tooltips == {f"{reason} {SUGGESTION_TIP}"}
 
     window.research_switch.click()
     reason = standard.password_minimum(standard.RESEARCH_MIN_PASSWORD_STRENGTH, is_research=True)
 
-    assert field.min_strength_message.toolTip() == f"{reason} {SUGGESTION_TIP}"
+    assert field._segments[0].toolTip() == f"{reason} {SUGGESTION_TIP}"
     assert field.strength_label.toolTip() == f"{reason} {SUGGESTION_TIP}"
 
     window.hide_page.set_settings(Settings.of({"crypto.minpw": 0}))
@@ -2175,7 +2238,7 @@ def test_hide_then_reveal_in_standard_mode(
     hide = window.hide_page
     _fill_hide(window, make_image(size=(320, 240)), secret_file, STRONG)
     hide.footer.primary.click()
-    qtbot.waitUntil(lambda: hide.footer.status_text.text().startswith("Saved to"))
+    qtbot.waitUntil(lambda: hide.footer.status_text.text().startswith("Saved as"))
 
     window.mode.set_value("reveal")
     reveal = window.reveal_page
@@ -2190,23 +2253,28 @@ def test_hide_then_reveal_in_standard_mode(
 def test_the_parameters_row_sums_up_research_settings(window: MainWindow) -> None:
     hide = window.hide_page
     row = hide.parameters
+    sheet, line = hide.option_control.sheet, hide.option_control.line
     groups = registry.groups_for(MethodId.LSB, is_encrypted=True)
     count = sum(len(group.params) for group in groups)
 
-    assert not row.isVisibleTo(hide)
+    assert not sheet.is_row_visible("params")
+    assert "params" not in [token.id for token in line.tokens()]
 
     window.research_switch.click()
 
-    assert row.isVisibleTo(hide)
+    assert sheet.is_row_visible("params")
+    assert line.button("params").text() == "Standard parameters"
     assert row.title.text() == "Standard values"
     assert row.meta.text() == f"{count} parameters in {len(groups)} groups for this method"
-    assert not row.format_warning.isVisibleTo(hide)
+    assert not row.format_warning.isVisibleTo(sheet)
 
     hide.set_settings(Settings.of({"stc.kept": 6, "echo.seg": 40}))  # echo hiding's: not LSB's
 
     assert row.title.text() == "1 changed from Standard"
     assert row.meta.text() == "KEPT_PER_BIT 6"
-    assert not row.format_warning.isVisibleTo(hide)
+    assert not row.format_warning.isVisibleTo(sheet)
+    assert line.button("params").text() == "1 changed"
+    assert not line.button("params").property("warn")  # an Embedder parameter
 
     changes = {"limg.cost": "uniform", "limg.meta": False, "stc.head": 1_048_576, "crypto.iter": 3}
     hide.set_settings(Settings.of(changes))
@@ -2216,7 +2284,9 @@ def test_the_parameters_row_sums_up_research_settings(window: MainWindow) -> Non
         "ARGON2_ITERATIONS 3 · HEAD_UNITS 1048576 · Cost function Uniform (LSB matching) · +1"
     )
     assert not row.grab().isNull()  # paints the line cut to the chip's width
-    assert row.format_warning.isVisibleTo(hide)
+    assert row.format_warning.isVisibleTo(sheet)
+    assert line.button("params").text() == "4 changed"
+    assert line.button("params").property("warn") is True  # Reveal needs them too
     assert row.format_warning.messages() == (format_warning(2),)
     assert format_warning(1).startswith("1 format parameter differs from Standard.")
 
@@ -2229,7 +2299,7 @@ def test_the_parameters_row_sums_up_research_settings(window: MainWindow) -> Non
 
     window.research_switch.click()
 
-    assert not row.isVisibleTo(hide)
+    assert not sheet.is_row_visible("params")
     assert not hide.options().is_research
 
 
@@ -2360,9 +2430,11 @@ def test_the_editor_shows_options_and_switches(window: MainWindow) -> None:
 
 
 @pytest.mark.usefixtures("research")
-def test_the_editor_refuses_values_that_cannot_work_together(window: MainWindow) -> None:
+def test_the_editor_refuses_values_that_cannot_work_together(
+    window: MainWindow, tmp_path: Path
+) -> None:
     hide, editor = window.hide_page, window.parameter_editor
-    hide.carrier_kind.set_value(CarrierKind.AUDIO)
+    hide.set_carrier_file(wav(tmp_path / "voice.wav"))
     hide.method.set_method(MethodId.PHASE_CODING)
     window.show()
     hide.parameters.edit.click()
@@ -2397,10 +2469,10 @@ def test_the_editor_refuses_values_that_cannot_work_together(window: MainWindow)
 
 
 @pytest.mark.usefixtures("research")
-def test_the_editor_edits_fractions_in_their_steps(window: MainWindow) -> None:
+def test_the_editor_edits_fractions_in_their_steps(window: MainWindow, tmp_path: Path) -> None:
     skip_unless_method_installed(MethodId.ECHO_HIDING)
     hide, editor = window.hide_page, window.parameter_editor
-    hide.carrier_kind.set_value(CarrierKind.AUDIO)
+    hide.set_carrier_file(wav(tmp_path / "voice.wav"))
     hide.method.set_method(MethodId.ECHO_HIDING)
     window.show()
     hide.parameters.edit.click()

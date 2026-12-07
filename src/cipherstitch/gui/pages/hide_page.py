@@ -1,13 +1,18 @@
-"""Hide page: carrier, method, payload, encryption, password, Research parameters and
-destination."""
+"""Hide page: three steps (what to hide, the carrier, who can open it), the Options line for
+the method, encryption, keyfile, Research parameters and destination, and a footer that says
+what is next."""
 
+from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtWidgets import (
     QComboBox,
+    QFrame,
     QHBoxLayout,
     QLineEdit,
     QPlainTextEdit,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -16,6 +21,7 @@ from cipherstitch.catalog import CarrierKind, CipherId
 from cipherstitch.errors import CipherStitchError
 from cipherstitch.gui import theme
 from cipherstitch.gui.file_dialogs import open_file_name
+from cipherstitch.gui.pages import hide_options
 from cipherstitch.gui.pages.base import (
     OperationPage,
     error_message,
@@ -23,46 +29,68 @@ from cipherstitch.gui.pages.base import (
     unreadable_file,
 )
 from cipherstitch.gui.pages.hide_carrier import HideCarrier
+from cipherstitch.gui.pages.hide_options import HideChoices, hide_notes, hide_tokens
 from cipherstitch.gui.pages.hide_output import HideOutput
+from cipherstitch.gui.pages.hide_status import (
+    HideState,
+    Status,
+    StatusKind,
+    carrier_kinds,
+    hide_status,
+    is_ready,
+    is_secret_ready,
+    too_big,
+    too_large,
+)
+from cipherstitch.gui.pages.options_control import OptionsControl
 from cipherstitch.gui.widgets.capacity import CapacityMeter
 from cipherstitch.gui.widgets.cipher_picker import CipherField
 from cipherstitch.gui.widgets.common import (
     CARRIER_ICONS,
     column,
-    display_path,
     icon_button,
     icon_label,
     label,
     row,
 )
+from cipherstitch.gui.widgets.drop_card import DropCard
 from cipherstitch.gui.widgets.file_chip import FileChip
 from cipherstitch.gui.widgets.keyfile import KeyfileField
 from cipherstitch.gui.widgets.method_picker import MethodField
 from cipherstitch.gui.widgets.parameter_editor import ParameterScope
-from cipherstitch.gui.widgets.parameters import ParametersRow
+from cipherstitch.gui.widgets.parameters import ParametersRow, changes
 from cipherstitch.gui.widgets.password import PasswordField
-from cipherstitch.gui.widgets.segmented import SegmentedControl
+from cipherstitch.gui.widgets.steps import StepHeader
 from cipherstitch.gui.widgets.warning_list import WarningList
 from cipherstitch.params import registry
-from cipherstitch.params.model import Cover, Group
+from cipherstitch.params.model import Cover, Group, Kind, Param, Value
 from cipherstitch.params.settings import STANDARD as STANDARD_SETTINGS
 from cipherstitch.params.settings import Settings
+from cipherstitch.password import STRENGTH_LABELS
 from cipherstitch.payload import HiddenFile
 from cipherstitch.sizes import format_size
 
 TEXT_PAYLOAD_NAME = "message.txt"
-_PAYLOAD_FILE = "file"
-_PAYLOAD_TEXT = "text"
+TYPE_MESSAGE = "Type a message instead"
+CHOOSE_FILE = "Choose a file instead"
+NO_ENCRYPTION = "Anyone who finds it. Encryption is off in Options."
 _TEXT_MIN_HEIGHT = 90
+_STEP_SPACING = 22
+_STEP_BODY_SPACING = 8
+
+Changes = list[tuple[Param, Value]]
 
 
 class HidePage(OperationPage):
     def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__("Hide payload", "lock-key", parent)
+        super().__init__("Hide", "lock-key", parent)
         self.payload_path: Path | None = None
+        self._is_text = False
+        self._kind = CarrierKind.IMAGE  # the carrier file's; images until one is chosen
         self._last_output: Path | None = None
         self._is_research = False
         self._settings: Settings = STANDARD_SETTINGS  # Research's, kept while in Standard
+        self._state = HideState()
 
         self._build_form()
         self._carrier = HideCarrier(self, self.carrier_chip, self.options, self._set_carrier)
@@ -76,46 +104,82 @@ class HidePage(OperationPage):
     # — layout —
 
     def _build_form(self) -> None:
-        self.carrier_kind = SegmentedControl(
-            [(c.kind, c.label, CARRIER_ICONS[c.kind]) for c in catalog.CARRIERS]
+        steps = QVBoxLayout()
+        steps.setSpacing(_STEP_SPACING)
+
+        for step in (self._payload_step(), self._carrier_step(), self._secret_step()):
+            steps.addWidget(step)
+
+        steps.addWidget(self._options_line())
+        self.body_layout.insertLayout(0, steps)  # the base's form grid stays empty
+
+    def _payload_step(self) -> QWidget:
+        self.payload_step = StepHeader(1, "What to hide")
+        self.payload_step.set_link(TYPE_MESSAGE, self._toggle_text_mode)
+        self.payload_card = DropCard(
+            "file-plus", "Drop a file here, or click to choose", "Any file. Its name is hidden too."
+        )
+        self.payload_chip = FileChip(remove_text="Remove file")
+        self.text = QPlainTextEdit(placeholderText="Type or paste the message to hide")
+        self.text.setMinimumHeight(_TEXT_MIN_HEIGHT)
+
+        return column(
+            self.payload_step,
+            self.payload_card,
+            self.payload_chip,
+            self.text,
+            spacing=_STEP_BODY_SPACING,
+        )
+
+    def _carrier_step(self) -> QWidget:
+        """The drop card, or the carrier's card: its chip, the capacity meter and the advice
+        on what makes the payload easier to detect."""
+        self.carrier_step = StepHeader(2, "Hide it in")
+        self.carrier_drop = DropCard(
+            "image",
+            "Drop a photo or recording, or click to choose",
+            "The file you'll share. It looks and sounds the same.",
         )
         self.carrier_chip = FileChip()
-        self.form.add_row("Carrier", column(self.carrier_kind, self.carrier_chip, spacing=8))
-
-        self.method = MethodField(catalog.CARRIERS[0].methods)
-        self.form.add_row("Method", self.method)
-
-        self.payload_kind = SegmentedControl(
-            [(_PAYLOAD_FILE, "File", "file"), (_PAYLOAD_TEXT, "Text", "chat-text")]
-        )
-        self.payload_chip = FileChip(compact=True)
-        self.text = QPlainTextEdit(placeholderText="Type or paste the message to hide…")
-        self.text.setMinimumHeight(_TEXT_MIN_HEIGHT)
         self.capacity = CapacityMeter()
-        payload = column(
-            row(self.payload_kind, self.payload_chip), self.text, self.capacity, spacing=8
+        self.advice = WarningList(top_margin=0)
+        self.carrier_card = QFrame()
+        self.carrier_card.setObjectName("carrierCard")
+        fit = QVBoxLayout()
+        fit.setContentsMargins(12, 0, 10, 12)
+        fit.setSpacing(_STEP_BODY_SPACING)
+        fit.addWidget(self.capacity)
+        fit.addWidget(self.advice)
+        card = QVBoxLayout(self.carrier_card)
+        card.setContentsMargins(0, 0, 0, 0)
+        card.setSpacing(0)
+        card.addWidget(self.carrier_chip)
+        card.addLayout(fit)
+
+        return column(
+            self.carrier_step, self.carrier_drop, self.carrier_card, spacing=_STEP_BODY_SPACING
         )
-        self.form.add_row("Payload", payload)
 
-        self.detection = WarningList()
-        self.detection_label = self.form.add_row("Detection", self.detection)
-
-        self.cipher = CipherField()
-        self.form.add_row("Encryption", self.cipher)
-
+    def _secret_step(self) -> QWidget:
+        self.secret_step = StepHeader(3, "Who can open it")
         self.password = PasswordField()
-        self.password_label = self.form.add_row("Password", self.password)
-        self.keyfile = KeyfileField(can_create=True)
-        self.keyfile_label = self.form.add_row("Keyfile", self.keyfile)
         self.no_encryption_warning = row(
-            icon_label("warning-circle", theme.ACCENT_300, 15),
-            label("Without encryption anyone who finds the payload can read it.", "warning"),
+            icon_label("warning-circle", theme.ACCENT_300, 15), label(NO_ENCRYPTION, "warning")
         )
-        self.warning_label = self.form.add_row("", self.no_encryption_warning)
 
+        return column(
+            self.secret_step,
+            self.password,
+            self.no_encryption_warning,
+            spacing=_STEP_BODY_SPACING,
+        )
+
+    def _options_line(self) -> QWidget:
+        """The option rows, at home in the Options sheet, and the line of their tokens."""
+        self.method = MethodField(catalog.CARRIERS[0].methods)
+        self.cipher = CipherField()
+        self.keyfile = KeyfileField(can_create=True)
         self.parameters = ParametersRow()
-        self.parameters_label = self.form.add_row("Parameters", self.parameters)
-
         self.output = QLineEdit(readOnly=True)
         self.output_format = QComboBox()
         self.output_format.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
@@ -128,30 +192,49 @@ class HidePage(OperationPage):
         save_layout.addWidget(self.output, 1)
         save_layout.addWidget(self.output_format)
         save_layout.addWidget(browse)
-        self.form.add_row("Save to", save_row)
+        self.option_control = OptionsControl(self, self._options_subtitle)
+        rows: dict[str, QWidget] = {
+            hide_options.METHOD: self.method,
+            hide_options.CIPHER: self.cipher,
+            hide_options.KEYFILE: self.keyfile,
+            hide_options.PARAMETERS: self.parameters,
+            hide_options.SAVE: save_row,
+        }
+
+        for option_id, option_row in rows.items():
+            self.option_control.add_row(option_id, hide_options.ROW_LABELS[option_id], option_row)
+
+        return self.option_control.line
 
     def _connect(self) -> None:
-        self.carrier_kind.changed.connect(lambda kind: self._on_carrier_kind(CarrierKind(kind)))
+        self.payload_card.clicked.connect(self._choose_payload)
+        self.payload_chip.remove_requested.connect(self._remove_payload)
+        self.carrier_drop.clicked.connect(self._choose_carrier)
         self.carrier_chip.change_requested.connect(self._choose_carrier)
         self.method.method_changed.connect(self._on_method)
-        self.payload_kind.changed.connect(self._on_payload_kind)
-        self.payload_chip.change_requested.connect(self._choose_payload)
         self.text.textChanged.connect(self._refresh)
         self.cipher.cipher_changed.connect(self._refresh)
         self.password.line_edit.textChanged.connect(self._refresh)
         self.password.repeat_edit.textChanged.connect(self._refresh)
         self.keyfile.changed.connect(self._refresh)
+        # A file refused in a popover's row: the popover shows the reason in place
+        self.keyfile.problem_shown.connect(
+            lambda: self.option_control.show_again(hide_options.KEYFILE)
+        )
+        self.parameters.notice_shown.connect(
+            lambda: self.option_control.show_again(hide_options.PARAMETERS)
+        )
         self.password.line_edit.returnPressed.connect(self.trigger_action)
         self.password.repeat_edit.returnPressed.connect(self.trigger_action)
         self.footer.show_in_folder_requested.connect(self._show_output)
         self.parameters.profile_loaded.connect(lambda loaded: self.set_settings(loaded.settings))
         self.parameters.cleared.connect(lambda: self.set_settings(STANDARD_SETTINGS))
-        self.output_format.activated.connect(self._destination.on_format)
-        self._on_payload_kind(_PAYLOAD_FILE)
+        self.output_format.activated.connect(self._on_output_format)
 
-    # — public: used by drag and drop —
+    # — public: used by the window and drag and drop —
 
     def set_carrier_file(self, path: Path) -> bool:
+        """Use ``path`` as the carrier: its kind decides the methods offered."""
         carrier = service.carrier_for_path(path, is_research=self._is_research)
 
         if carrier is None:
@@ -168,33 +251,39 @@ class HidePage(OperationPage):
 
             return False
 
-        self.carrier_kind.set_value(carrier.kind)
+        self._kind = carrier.kind
         self._use_carrier_file(path)
 
         return True
 
     def set_payload_file(self, path: Path) -> None:
-        self.payload_kind.set_value(_PAYLOAD_FILE)
         self.payload_path = path
-        self._refresh()
+        self._set_text_mode(False)
 
     def carrier_icon(self) -> str:
-        return CARRIER_ICONS[CarrierKind(self.carrier_kind.value())]
+        return CARRIER_ICONS[self._kind]
+
+    def carrier_suffixes(self) -> list[str]:
+        """Every suffix the mode hides in, for the file dialog and the drop overlay."""
+        is_research = self._is_research
+        kinds = service.mode_carriers(is_research=is_research)
+        suffixes = (s for k in kinds for s in service.carrier_suffixes(k, is_research=is_research))
+
+        return list(dict.fromkeys(suffixes))
+
+    def close_options(self) -> None:
+        """Close an option's popover and the Options sheet: the page or the mode changes."""
+        self.option_control.close()
 
     # — public: Research mode —
 
     def set_research(self, is_research: bool) -> None:
-        """Offer what the mode does. Switching to Standard moves every choice it does not
-        offer to the first one it does: Image, the first method that can run, the default
-        cipher. Switching to Research keeps every choice."""
+        """Offer what the mode does. Switching to Standard forgets a carrier it doesn't take
+        and moves every other choice it does not offer to the first one it does: the first
+        method that can run, the default cipher. Switching to Research keeps every choice."""
         self._is_research = is_research
+        self.close_options()
         self._require_password_strength()
-        carriers = service.mode_carriers(is_research=is_research)
-
-        if CarrierKind(self.carrier_kind.value()) not in carriers:
-            self.carrier_kind.set_value(CarrierKind.IMAGE)
-
-        self.carrier_kind.set_shown(carriers)
         self._forget_other_carrier()
         offered = service.mode_ciphers(is_research=is_research)
 
@@ -202,7 +291,8 @@ class HidePage(OperationPage):
             self.cipher.set_cipher(catalog.DEFAULT_CIPHER)
 
         self.cipher.set_ciphers([catalog.cipher(cipher) for cipher in offered])
-        self._show_mode_methods(CarrierKind(self.carrier_kind.value()), self.carrier_path)
+        self.carrier_step.set_note(carrier_kinds(service.mode_carriers(is_research=is_research)))
+        self._show_mode_methods(self._kind, self.carrier_path)
         self._set_carrier(self.carrier_path)  # the formats and the limit follow the mode
 
     def set_settings(self, settings: Settings) -> None:
@@ -216,11 +306,10 @@ class HidePage(OperationPage):
         names the key derivation the mode's settings use."""
         options = self.options()
         minimum = options.min_password_strength
-        message = standard.weak_password(minimum, is_research=options.is_research)
+        name = STRENGTH_LABELS[minimum].lower()
+        needs = f"Needs {name}" if options.is_research else f"Standard needs {name}"
         reason = standard.password_minimum(minimum, is_research=options.is_research)
-        self.password.set_min_strength(
-            minimum, message, reason, warns_when_empty=not options.is_research
-        )
+        self.password.set_min_strength(minimum, needs, reason)
         self.password.set_kdf_name(service.kdf_name(options.mode_settings))
 
     # — state —
@@ -234,7 +323,7 @@ class HidePage(OperationPage):
         password = self.password.text() if is_encrypted else None
 
         return service.HideOptions(
-            carrier=CarrierKind(self.carrier_kind.value()),
+            carrier=self._kind,
             method=self.method.method().id,
             cipher=self.cipher.cipher().id,
             password=password or None,
@@ -244,7 +333,7 @@ class HidePage(OperationPage):
         )
 
     def _payload(self) -> tuple[str, int] | None:
-        if self.payload_kind.value() == _PAYLOAD_TEXT:
+        if self._is_text:
             size = len(self.text.toPlainText().encode("utf-8"))
 
             return (TEXT_PAYLOAD_NAME, size) if size else None
@@ -254,27 +343,42 @@ class HidePage(OperationPage):
 
         return self.payload_path.name, self.payload_path.stat().st_size
 
-    def _on_carrier_kind(self, kind: CarrierKind) -> None:
-        self._forget_other_carrier()
-        self._show_mode_methods(kind, self.carrier_path)
-        self._set_carrier(self.carrier_path)
+    def _set_text_mode(self, is_text: bool) -> None:
+        """A message typed in the text box, or a file."""
+        self._is_text = is_text
+        self.payload_step.set_link(CHOOSE_FILE if is_text else TYPE_MESSAGE, self._toggle_text_mode)
+        self._refresh()
+
+        if is_text:
+            self.text.setFocus()
+
+    def _toggle_text_mode(self) -> None:
+        self._set_text_mode(not self._is_text)
+
+    def _remove_payload(self) -> None:
+        self.payload_path = None
+        self._refresh()
 
     def _forget_other_carrier(self) -> None:
-        """Forget a carrier file that the mode doesn't take as the shown carrier type: one of
-        another type, or in Standard mode one whose suffix only an extension takes."""
-        if self.carrier_path is None:
-            return
+        """Forget a carrier file of a kind the mode doesn't offer, or in Standard mode one
+        whose suffix only an extension takes; without one, the kind is images again."""
+        path = self.carrier_path
+        carrier = (
+            None if path is None else service.carrier_for_path(path, is_research=self._is_research)
+        )
+        offered = service.mode_carriers(is_research=self._is_research)
 
-        carrier = service.carrier_for_path(self.carrier_path, is_research=self._is_research)
-
-        if carrier is None or carrier.kind != self.carrier_kind.value():
+        if carrier is None or carrier.kind not in offered:
             self._carrier.path = None
+            self._kind = CarrierKind.IMAGE
+        else:
+            self._kind = carrier.kind
 
     def _use_carrier_file(self, path: Path) -> None:
         """A newly chosen carrier file: a method that can run on it, and the output in its
         own format again (if the method can write it)."""
         self._destination.chosen_format = None
-        self._show_mode_methods(CarrierKind(self.carrier_kind.value()), path)
+        self._show_mode_methods(self._kind, path)
         self._set_carrier(path)
 
     def _show_mode_methods(self, kind: CarrierKind, path: Path | None) -> None:
@@ -297,13 +401,17 @@ class HidePage(OperationPage):
     def _on_method(self) -> None:
         self._set_carrier(self.carrier_path)  # capacity depends on the method
 
-    def _on_payload_kind(self, kind: str) -> None:
-        self.payload_chip.setVisible(kind == _PAYLOAD_FILE)
-        self.text.setVisible(kind == _PAYLOAD_TEXT)
-        self._refresh()
+    def _on_output_format(self, index: int) -> None:
+        self._destination.on_format(index)
+        self._refresh()  # the Save as token names the file
 
     def _set_carrier(self, path: Path | None) -> None:
         error = self._carrier.set_path(path)
+
+        if self.carrier_path is None and self._kind is not CarrierKind.IMAGE:
+            self._kind = CarrierKind.IMAGE  # images until a file is chosen, as at first
+            self._show_mode_methods(self._kind, None)
+
         self._destination.suggest()
         self._refresh()
 
@@ -327,54 +435,75 @@ class HidePage(OperationPage):
 
             return
 
-        self.footer.clear_status()
         options = self.options()
-        self._show_encryption_rows(is_encrypted=options.is_encrypted)
         self._show_unavailable_options(options)
-        self._show_parameters(options)
-
+        changed = self._show_parameters(options)
         payload = self._payload()
-        self._show_payload(payload)
+        self._show_files(payload)
         is_compressing = self._carrier.is_compressing(self.carrier_path)
         estimate = self._show_capacity(options, payload, is_compressing=is_compressing)
-        excess = estimate.excess if estimate is not None else 0
-
-        payload_path = self.payload_path if self.payload_kind.value() == _PAYLOAD_FILE else None
+        payload_path = None if self._is_text else self.payload_path
         reason = (
             unreadable_file(payload_path)  # gone since it was chosen
             or unreadable_file(options.keyfile)
             or service.unavailable_reason(options, self.carrier_path)
             or self._carrier.unusable_reason(self.carrier_path, options.method)
         )
-        self._show_detection_risks(options, estimate, can_hide=reason is None)
-        warning = self._warning(reason, estimate, is_encrypted=options.is_encrypted)
+        self._show_advice(options, estimate, can_hide=reason is None)
 
         if is_compressing and self.carrier_path is not None:
-            name = self.carrier_path.name
             # Starts it for a version written since
             self._carrier.show_compressing(self.carrier_path)
-            self.footer.show_busy(f"Compressing {name} to JPEG to measure its capacity…")
-        elif warning:
-            self.footer.set_status("warning", warning)
 
-        is_possible = reason is None and not excess and not is_compressing
-        self.footer.primary.setEnabled(is_possible and self._is_ready(options, payload))
-
-    def _show_encryption_rows(self, *, is_encrypted: bool) -> None:
-        """The password rows with encryption, the warning row without it."""
-        password_row: tuple[QWidget, ...] = (
-            self.password_label,
-            self.password,
-            self.keyfile_label,
-            self.keyfile,
+        self._show_tokens(options, changed)
+        self._show_state(
+            HideState(
+                has_payload=payload is not None,
+                carrier=None if self._destination.path is None else self._carrier_name(),
+                is_compressing=is_compressing,
+                reason=reason,
+                is_over=estimate is not None and estimate.excess > 0,
+                is_encrypted=options.is_encrypted,
+                has_password=bool(options.password),
+                is_confirmed=self.password.is_confirmed(),
+                is_strong_enough=self.password.is_strong_enough(),
+            )
         )
-        warning_row: tuple[QWidget, ...] = (self.warning_label, self.no_encryption_warning)
 
-        for widget in password_row:
-            widget.setVisible(is_encrypted)
+    def _carrier_name(self) -> str | None:
+        return None if self.carrier_path is None else self.carrier_path.name
 
-        for widget in warning_row:
-            widget.setVisible(not is_encrypted)
+    def _show_state(self, state: HideState) -> None:
+        """The steps' checks, the footer's status and whether Hide can run."""
+        self._state = state
+        self.payload_step.set_done(state.has_payload)
+        self.carrier_step.set_done(state.carrier is not None)
+        # No check without encryption: anyone who finds the payload can open it.
+        self.secret_step.set_done(state.is_encrypted and is_secret_ready(state))
+        self.password.setVisible(state.is_encrypted)
+        self.no_encryption_warning.setVisible(not state.is_encrypted)
+        self._show_status(hide_status(state))
+        self.footer.primary.setEnabled(is_ready(state))
+
+    def _show_status(self, status: Status) -> None:
+        if status.kind is StatusKind.BUSY:
+            self.footer.show_busy(status.text)
+        else:
+            is_done = status.kind is StatusKind.DONE
+            self.footer.set_status(status.kind, status.text, can_show_in_folder=is_done)
+
+    def _show_files(self, payload: tuple[str, int] | None) -> None:
+        """The drop cards, or the chosen file's chip and the carrier's card."""
+        has_file = not self._is_text and payload is not None
+        self.payload_card.setVisible(not self._is_text and payload is None)
+        self.payload_chip.setVisible(has_file)
+        self.text.setVisible(self._is_text)
+
+        if has_file and payload is not None:
+            self.payload_chip.set_file("file", payload[0], format_size(payload[1]))
+
+        self.carrier_drop.setVisible(self.carrier_path is None)
+        self.carrier_card.setVisible(self.carrier_path is not None)
 
     def _show_unavailable_options(self, options: service.HideOptions) -> None:
         """Grey out the offered methods and ciphers that cannot run with the rest."""
@@ -389,13 +518,33 @@ class HidePage(OperationPage):
         )
         self.cipher.set_unavailable(service.unavailable_ciphers(is_research=is_research))
 
-    def _show_parameters(self, options: service.HideOptions) -> None:
-        """Research mode's Parameters row, for the parameters hiding with ``options`` reads."""
-        for widget in (self.parameters_label, self.parameters):
-            widget.setVisible(options.is_research)
+    def _show_parameters(self, options: service.HideOptions) -> Changes:
+        """Research mode's Parameters row, for the parameters hiding with ``options`` reads;
+        the ones changed. Standard mode has none: listing LSB's or DCT's would load the
+        extensions' cost functions."""
+        if not options.is_research:
+            return []
 
-        if options.is_research:
-            self.parameters.show_settings(options.settings, self._parameter_groups(options))
+        groups = self._parameter_groups(options)
+        self.parameters.show_settings(options.settings, groups)
+
+        return changes(options.settings, groups)
+
+    def _show_tokens(self, options: service.HideOptions, changed: Changes) -> None:
+        choices = HideChoices(
+            method=self.method.method().name,
+            cipher=self.cipher.cipher().name,
+            is_encrypted=options.is_encrypted,
+            has_keyfile=options.keyfile is not None,
+            is_research=options.is_research,
+            changed=len(changed),
+            is_format_changed=any(param.kind is Kind.FORMAT for param, _value in changed),
+            output=self._destination.path,
+        )
+        self.option_control.show_tokens(hide_tokens(choices), hide_notes(choices))
+
+    def _options_subtitle(self) -> str:
+        return hide_options.sheet_subtitle(self.carrier_path, self._destination.path)
 
     def parameter_scope(self) -> ParameterScope:
         """The parameters hiding with the current choices reads, and their values."""
@@ -412,12 +561,6 @@ class HidePage(OperationPage):
 
         return registry.groups_for(options.method, is_encrypted=options.is_encrypted, cover=cover)
 
-    def _show_payload(self, payload: tuple[str, int] | None) -> None:
-        if payload is None:
-            self.payload_chip.set_file("file", "Drop a file here or click to choose", "")
-        elif self.payload_kind.value() == _PAYLOAD_FILE:
-            self.payload_chip.set_file("file", payload[0], format_size(payload[1]))
-
     def _show_capacity(
         self,
         options: service.HideOptions,
@@ -431,21 +574,20 @@ class HidePage(OperationPage):
 
         if self.carrier_path is None or is_compressing:
             sealed = ciphers.get(options.cipher).sealed_size(size) if size else 0
-            self.capacity.show_estimate(sealed, None, is_encrypted=options.is_encrypted)
+            self.capacity.show_estimate(sealed, None)
 
             return None
 
         try:
             estimate = self._carrier.estimate(self.carrier_path, name, size, options)
         except (CipherStitchError, OSError):
-            self.capacity.show_estimate(size, None, is_encrypted=options.is_encrypted)
+            self.capacity.show_estimate(size, None)
 
             return None
 
         self.capacity.show_estimate(
             estimate.required if size else 0,
             estimate.available,
-            is_encrypted=options.is_encrypted,
             is_conspicuous=bool(size) and service.is_conspicuous(estimate),
             limit=estimate.limit,
             advised=estimate.advised,
@@ -453,15 +595,26 @@ class HidePage(OperationPage):
 
         return estimate if size else None
 
-    def _show_detection_risks(
+    def _show_advice(
         self, options: service.HideOptions, estimate: service.Estimate | None, *, can_hide: bool
     ) -> None:
-        """The Detection row, shown while the options can run and something is risky."""
-        risks = self._detection_risks(options, estimate) if can_hide else ()
-        self.detection.set_messages(risks)
+        """Under the meter: a payload too large, then what makes it easier to detect, while
+        the options can run. Over Standard's limit, which is the advised size, the limit's
+        advice replaces the size's."""
+        excess = 0 if estimate is None else estimate.excess
+        limit = None if estimate is None or options.is_research else estimate.limit
+        over: Sequence[str] = ()
 
-        for widget in (self.detection_label, self.detection):
-            widget.setVisible(bool(risks))
+        if excess and limit is not None:
+            over = (too_big(self._kind, limit),)
+        elif excess:
+            over = (too_large(excess),)
+
+        weighed = None if over and limit is not None else estimate
+        risks = self._detection_risks(options, weighed) if can_hide else ()
+        messages = (*over, *risks)
+        self.advice.set_messages(messages)
+        self.advice.setVisible(bool(messages))
 
     def _detection_risks(
         self, options: service.HideOptions, estimate: service.Estimate | None
@@ -471,50 +624,14 @@ class HidePage(OperationPage):
         except (CipherStitchError, OSError):
             return ()  # the carrier has become unreadable; hiding reports why
 
-    def _warning(
-        self, reason: str | None, estimate: service.Estimate | None, *, is_encrypted: bool
-    ) -> str | None:
-        if reason:
-            return reason
-
-        if estimate is not None and estimate.excess:
-            excess = format_size(estimate.excess)
-
-            if not self._is_research:
-                return standard.over_limit(excess, estimate.advised)
-
-            return f"Payload is {excess} too large for this carrier"
-
-        if is_encrypted and self.password.is_mismatched():
-            return "Passwords do not match"
-
-        return None
-
-    def _is_ready(self, options: service.HideOptions, payload: tuple[str, int] | None) -> bool:
-        """Every input is filled in, and the password is set and confirmed if needed."""
-        has_files = (
-            self.carrier_path is not None
-            and payload is not None
-            and self._destination.path is not None
-        )
-        has_password = not options.is_encrypted or (
-            bool(options.password)
-            and self.password.is_confirmed()
-            and self.password.is_strong_enough()
-        )
-
-        return has_files and has_password
-
     # — dialogs —
 
     def _choose_carrier(self) -> None:
-        carrier = catalog.carrier(CarrierKind(self.carrier_kind.value()))
-        suffixes = service.carrier_suffixes(carrier.kind, is_research=self._is_research)
-        patterns = " ".join(f"*{suffix}" for suffix in suffixes)
-        chosen = open_file_name(self, "Choose carrier", "", f"{carrier.label} files ({patterns})")
+        patterns = " ".join(f"*{suffix}" for suffix in self.carrier_suffixes())
+        chosen = open_file_name(self, "Choose carrier", "", f"Carrier files ({patterns})")
 
         if chosen:
-            self._use_carrier_file(Path(chosen))
+            self.set_carrier_file(Path(chosen))
 
     def _choose_payload(self) -> None:
         chosen = open_file_name(self, "Choose file to hide")
@@ -536,7 +653,7 @@ class HidePage(OperationPage):
             return
 
         options = self.options()
-        text = self.text.toPlainText() if self.payload_kind.value() == _PAYLOAD_TEXT else None
+        text = self.text.toPlainText() if self._is_text else None
         payload_path = self.payload_path
 
         def job(report: service.ProgressCallback) -> Path:
@@ -551,6 +668,7 @@ class HidePage(OperationPage):
 
             return output
 
+        self.close_options()
         self._run(job)
 
     def _finish(self) -> None:
@@ -564,7 +682,8 @@ class HidePage(OperationPage):
 
         self._last_output = result
         self._destination.after_saving(result)
-        self.footer.set_status("done", f"Saved to {display_path(result)}", can_show_in_folder=True)
+        self._refresh()  # the Save as token names the next file
+        self._show_status(hide_status(replace(self._state, saved=result.name)))
 
     def _on_failed(self, error: Exception) -> None:
         self.footer.set_status("error", error_message(error))

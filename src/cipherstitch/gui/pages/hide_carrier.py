@@ -13,9 +13,8 @@ from cipherstitch.catalog import CarrierKind, MethodKey
 from cipherstitch.errors import CipherStitchError, UnsupportedFormatError
 from cipherstitch.gui.compressions import Compression, CompressionQueue, Version, version
 from cipherstitch.gui.pages.base import print_cause, unreadable
-from cipherstitch.gui.widgets.common import CARRIER_ICONS, format_name
+from cipherstitch.gui.widgets.common import CARRIER_ICONS, CARRIER_NAMES
 from cipherstitch.gui.widgets.file_chip import FileChip
-from cipherstitch.sizes import format_size
 
 Unusable = tuple[Version, MethodKey, str]  # a method that failed on a carrier version, and why
 
@@ -56,17 +55,14 @@ class HideCarrier:
         return error
 
     def _show(self, path: Path | None) -> str | None:
-        """Show ``path`` in the chip; the error message if it cannot be read."""
+        """Show ``path`` in the chip, its kind first (``Photo · 2400 × 1600 · PNG``); the error
+        message if it cannot be read. Without a carrier the page shows its drop card."""
+        if path is None:
+            return None
+
         options = self._options()
         kind = options.carrier
         icon = CARRIER_ICONS[kind]
-
-        if path is None:
-            suffixes = service.carrier_suffixes(kind, is_research=options.is_research)
-            names = dict.fromkeys(format_name(suffix) for suffix in suffixes)
-            self._chip.set_file(icon, "No carrier selected", " · ".join(names))
-
-            return None
 
         if self.is_compressing(path):
             self.show_compressing(path)
@@ -86,12 +82,7 @@ class HideCarrier:
 
             return unreadable(path, exc)
 
-        capacity = (
-            f"holds up to {format_size(details.capacity)}"
-            if details.capacity is not None
-            else "capacity unknown"
-        )
-        self._chip.set_file(icon, path.name, f"{details.description} · {capacity}")
+        self._chip.set_file(icon, path.name, f"{CARRIER_NAMES[kind]} · {details.description}")
 
         return None
 

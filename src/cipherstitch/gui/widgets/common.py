@@ -37,6 +37,12 @@ CARRIER_ICONS = {
     CarrierKind.DOCUMENT: "file-text",
     CarrierKind.TEXT: "text-aa",
 }
+CARRIER_NAMES = {  # what a carrier file of each kind is called, first in its chip's meta
+    CarrierKind.IMAGE: "Photo",
+    CarrierKind.AUDIO: "Recording",
+    CarrierKind.DOCUMENT: "Document",
+    CarrierKind.TEXT: "Text",
+}
 _SAVE_LOCATIONS = {
     CarrierKind.IMAGE: QStandardPaths.StandardLocation.PicturesLocation,
     CarrierKind.AUDIO: QStandardPaths.StandardLocation.MusicLocation,

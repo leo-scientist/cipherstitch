@@ -17,6 +17,7 @@ QLabel[role="rowLabel"] { color: #8a8b93; font-size: 13px; padding-top: 8px; }
 QLabel[role="muted"]    { color: #8a8b93; font-size: 12px; }
 QLabel[role="warning"]  { color: #d2cefd; font-size: 12px; }
 QLabel[role="status"]   { font-size: 12px; }
+QLabel[role="hint"]     { color: #b2b6ca; font-size: 12px; }
 QLabel[role="title"]    { font-size: 14px; font-weight: 500; }
 QLabel[role="body"]     { font-size: 12px; }
 QLabel[role="itemName"] { font-size: 13px; color: #e9e9ed; }
@@ -97,6 +98,10 @@ QPushButton#researchSwitch:pressed, QPushButton#researchSwitch:checked { backgro
 QFrame#fileChip { background: #232532; border: 1px solid #383946; border-radius: 8px; }
 QFrame#fileChip[clickable="true"]:hover { border-color: #75798c; }
 QFrame#fileChip[clickable="true"]:focus { border-color: #9184d9; }
+QPushButton#chipRemove { border-color: transparent; min-width: 28px; max-width: 28px; min-height: 28px; max-height: 28px; }
+/* The Hide page's carrier card: the carrier's chip, the capacity meter and the advice */
+QFrame#carrierCard { background: #232532; border: 1px solid #383946; border-radius: 8px; }
+QFrame#carrierCard QFrame#fileChip { background: transparent; border: 0; }
 
 /* — tags — */
 QLabel[tag="recommended"]    { background: #423a6a; color: #f5f4ff; border-radius: 6px; padding: 2px 9px; font-size: 11px; }
@@ -207,7 +212,7 @@ QFrame#seg QPushButton:focus { background: #252734; }
 QPushButton#researchSwitch:focus { background: #292b31; }
 QPushButton#resetButton:focus { background: #252734; }
 QPushButton#toggleSwitch:focus { color: #9184d9; }
-QPushButton#dropCard:focus, QPushButton#popoverClose:focus { border-color: #9184d9; }
+QPushButton#dropCard:focus, QPushButton#popoverClose:focus, QPushButton#chipRemove:focus { border-color: #9184d9; }
 QPushButton[choice="true"]:checked:focus { border-color: #d2cefd; }
 
 QToolTip { background: #232532; color: #e9e9ed; border: 1px solid #595d6c; border-radius: 6px; padding: 6px 8px; }

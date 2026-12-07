@@ -85,16 +85,15 @@ class CapacityMeter(QWidget):
         used: int,
         total: int | None,
         *,
-        is_encrypted: bool,
         is_conspicuous: bool = False,
         limit: int | None = None,
         advised: int | None = None,
     ) -> None:
         """``is_conspicuous``: the payload is larger than ``advised``, the most it should take,
         which the bar marks. ``limit``: the most Standard mode allows (the advised size). The
-        caption and warning follow it, and the bar is hatched beyond it. The percent is always
-        the share of the whole capacity."""
-        self.used.setText(_caption(used, total, limit, is_encrypted=is_encrypted))
+        caption and the percent follow it, and the bar is hatched beyond it. The bar always
+        shows the share of the whole capacity."""
+        self.used.setText(_caption(used, total, limit))
         theme.set_property(self.bar, "conspicuous", is_conspicuous)
         self._show_limit(
             total, advised if limit is None else limit, used, is_limit=limit is not None
@@ -110,7 +109,7 @@ class CapacityMeter(QWidget):
         allowed = total if limit is None else limit
         fill = min(100.0, used / total * 100) if total else 100.0
         self.bar.setValue(round(max(fill, _MIN_VISIBLE_PERCENT if used else 0.0) / 100 * _SCALE))
-        self.percent.setText("<1%" if 0 < fill < 1 else f"{round(fill)}%")
+        self.percent.setText(_percent(used, allowed))
         theme.set_property(self.bar, "over", used > allowed)
 
     def _show_limit(
@@ -127,17 +126,26 @@ class CapacityMeter(QWidget):
             self.limit_marks.raise_()
 
 
-def _caption(used: int, total: int | None, limit: int | None, *, is_encrypted: bool) -> str:
-    """E.g. ``1.2 KiB with encryption overhead · of 900 B``, ``1.2 KiB of 900 B``, or
-    ``… · of 45 B allowed (capacity 900 B)`` in Standard mode."""
-    needed = f"{format_size(used)} with encryption overhead" if is_encrypted else format_size(used)
-
+def _caption(used: int, total: int | None, limit: int | None) -> str:
+    """E.g. ``24.6 KiB of 31.5 KiB safe size`` in Standard mode (``limit`` is the advised
+    size), ``24.6 KiB of 1.1 MiB`` in Research, and ``Holds up to 31.5 KiB safely`` or
+    ``Holds up to 1.1 MiB`` without a payload."""
     if total is None:
-        return f"{needed} · capacity unknown"
+        return f"{format_size(used)} · capacity unknown" if used else "Capacity unknown"
 
-    separator = " · of " if is_encrypted else " of "
+    allowed = format_size(total if limit is None else limit)
 
-    if limit is None:
-        return f"{needed}{separator}{format_size(total)}"
+    if not used:
+        return f"Holds up to {allowed}" + (" safely" if limit is not None else "")
 
-    return f"{needed}{separator}{format_size(limit)} allowed (capacity {format_size(total)})"
+    return f"{format_size(used)} of {allowed}" + (" safe size" if limit is not None else "")
+
+
+def _percent(used: int, allowed: int) -> str:
+    """The share of ``allowed`` the payload takes, none without a payload."""
+    if not used:
+        return ""
+
+    share = used / allowed * 100 if allowed else 100.0
+
+    return "<1%" if share < 1 else f"{round(share)}%"

@@ -60,6 +60,11 @@ class Sheet(QFrame):
 
         super().keyPressEvent(event)
 
+    def dismiss(self) -> None:
+        """Close as Done does, if open: the page starts working, say."""
+        if self.isVisible():
+            self._close()
+
     def _cover(self, opener: QWidget | None) -> None:
         """Show over the whole parent, ``opener`` taking the focus back on closing."""
         self._opener = opener

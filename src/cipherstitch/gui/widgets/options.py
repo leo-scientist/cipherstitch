@@ -5,6 +5,7 @@ The page owns one widget per option row (method, cipher, keyfile, parameters, sa
 is the :class:`OptionsSheet`; a popover borrows it and gives it back on closing, so each option
 has one widget, one state and one set of signal connections."""
 
+import itertools
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -43,6 +44,9 @@ _TOKEN_SPACING = 6
 _MAX_TOKEN_TEXT = 240  # px: a long output name is cut in the middle, its suffix kept
 _TOKEN_ICON_SIZE = 12
 _POPOVER_WIDTH = 340
+_MAX_POPOVER_WIDTH = 480  # a row that wants more room (a profile's long name) is cut instead
+_POPOVER_MARGIN = 14
+_ROW_SLACK = 4  # a styled frame's border in a row (a chip's), which its size hint leaves out
 _POPOVER_GAP = 8  # from the token, as the design has it
 _TITLE_ICON_SIZE = 16
 _FOOTER_SPACING = 8
@@ -127,6 +131,10 @@ class OptionsLine(QFrame):
         for button in self._buttons.values():
             self._flow.addWidget(button)
 
+        # Tab goes along the line: a token added later would come last in the window's chain.
+        for first, second in itertools.pairwise([*self._buttons.values(), self.all_options]):
+            QWidget.setTabOrder(first, second)
+
     def _new_button(self, token_id: str) -> QPushButton:
         button = QPushButton()
         button.setProperty("role", "token")
@@ -206,7 +214,7 @@ class OptionPopover(QFrame):
         footer.addWidget(rule)
         footer.addLayout(link_row)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setContentsMargins(*(_POPOVER_MARGIN,) * 4)
         layout.setSpacing(10)
         layout.addLayout(title_row)
         layout.addLayout(self._row_layout)
@@ -229,6 +237,9 @@ class OptionPopover(QFrame):
         if row is not None:
             self._borrow(row)
 
+        # As wide as the design's popover, or as the row wants (the Parameters row's buttons)
+        wanted = 0 if row is None else row.sizeHint().width() + 2 * _POPOVER_MARGIN + _ROW_SLACK
+        self.setFixedWidth(min(max(_POPOVER_WIDTH, wanted), _MAX_POPOVER_WIDTH))
         set_icon(self.icon, icon, theme.ACCENT, _TITLE_ICON_SIZE)
         self.title.setText(title)
         self.setAccessibleName(title)

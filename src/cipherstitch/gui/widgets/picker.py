@@ -40,6 +40,7 @@ from cipherstitch.gui.widgets.common import (
 
 _POPOVER_GAP = 6
 _DETAIL_WIDTH = 230
+_MIN_WIDTH = 520  # a field in an option's popover is narrower than the list and its detail need
 _ROW_HEIGHT = 48
 _PICK_KEYS = (Qt.Key.Key_Return, Qt.Key.Key_Enter)
 _UNAVAILABLE_OPACITY = 0.4
@@ -153,7 +154,7 @@ class PickerField[T: Option](QPushButton):
         self._tag_slot.addWidget(transparent_for_mouse(tier_tag(option.tier)))
 
     def _open_popover(self) -> None:
-        self.popover.setFixedWidth(self.width())
+        self.popover.setFixedWidth(max(self.width(), _MIN_WIDTH))
         self.popover.open_for(self._current, QRect(self.mapToGlobal(QPoint(0, 0)), self.size()))
 
 

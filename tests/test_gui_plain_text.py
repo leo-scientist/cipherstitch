@@ -76,6 +76,38 @@ def test_file_names_show_as_written_on_both_pages(
     assert _rich_labels(window) == []
 
 
+def test_the_hide_options_show_file_names_as_written(
+    window: MainWindow, make_image: ImageFactory, tmp_path: Path
+) -> None:
+    """The Save as token and the sheet's subtitle name the output, the popover's note its
+    folder: all from file names."""
+    hide = window.hide_page
+    control = hide.option_control
+    folder = tmp_path / f"{MARKUP}out"
+    folder.mkdir()
+    output = folder / f"{MARKUP}harbour & co.png"
+    hide._destination.custom = output
+    hide._destination.set_path(output)
+    hide.set_carrier_file(make_image(f"{MARKUP}cover.png"))
+    token = control.line.button("save")
+
+    assert token.text() == output.name.replace("&", "&&")  # shown with its "&", no shortcut
+    assert token.accessibleName() == f"Save as: {output.name}"
+
+    window.show()
+    token.click()
+
+    assert control.popover.title.text() == "Save as"
+    assert f"{MARKUP}out" in control.popover.note.text()
+    assert _rich_labels(control.popover) == []
+
+    control.popover.close()
+    control.line.all_options.click()
+
+    assert control.sheet.subtitle.text() == f"{MARKUP}cover.png → {output.name}"
+    assert _rich_labels(window) == []
+
+
 def test_keyfile_names_and_problems_show_as_written(
     window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

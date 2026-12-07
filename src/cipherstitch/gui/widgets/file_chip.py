@@ -1,11 +1,12 @@
-"""File chip: an icon, a file name, a muted meta line and an optional "Change…" button."""
+"""File chip: an icon, a file name, a muted meta line and a "Change…" or remove button, or
+none."""
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QKeyEvent, QMouseEvent
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from cipherstitch.gui import theme
-from cipherstitch.gui.widgets.common import icon_label, plain_label, set_icon
+from cipherstitch.gui.widgets.common import icon_button, icon_label, plain_label, set_icon
 
 _LARGE_ICON = 22
 _SMALL_ICON = 18
@@ -14,11 +15,20 @@ _ACTIVATE_KEYS = (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter)
 
 
 class FileChip(QFrame):
-    """Two-line chip with a button, or a compact one-line chip that is itself clickable."""
+    """Two-line chip with "Change…" (``change_requested``), or with a remove button that says
+    ``remove_text`` (``remove_requested``), or a compact one-line chip that is itself
+    clickable."""
 
     change_requested = Signal()
+    remove_requested = Signal()
 
-    def __init__(self, *, compact: bool = False, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        compact: bool = False,
+        remove_text: str | None = None,
+        parent: QWidget | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setObjectName("fileChip")
         self._compact = compact
@@ -49,8 +59,14 @@ class FileChip(QFrame):
         text.addWidget(self.title)
         text.addWidget(self.meta)
         row.addLayout(text, 1)
-        self.button = QPushButton("Change…")
-        self.button.clicked.connect(self.change_requested)
+
+        if remove_text is None:
+            self.button = QPushButton("Change…")
+            self.button.clicked.connect(self.change_requested)
+        else:
+            self.button = icon_button("x", self.remove_requested.emit, remove_text)
+            self.button.setObjectName("chipRemove")
+
         row.addWidget(self.button)
 
     def set_file(self, icon_name: str, title: str, meta: str) -> None:

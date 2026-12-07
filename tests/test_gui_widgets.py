@@ -1,6 +1,7 @@
 """The redesign's widgets on their own: step headers, drop and choice cards, the Options line,
 its popover and sheet, the Research banner, and the stylesheet and icons they use."""
 
+import itertools
 import re
 from pathlib import Path
 
@@ -50,6 +51,7 @@ NEW_ICONS = (
     "caret-down",
     "check",
     "x",
+    "arrow-right",
 )
 CHOICES = (
     Choice("password", "lock-key", "Anyone with the password", "You share the password yourself"),
@@ -367,6 +369,28 @@ def test_a_popover_or_sheet_outlives_the_widget_that_opened_it(qtbot: QtBot, hos
     assert closed == [None]
 
 
+def test_tab_goes_along_the_line_as_tokens_come_and_go(qtbot: QtBot, host: QWidget) -> None:
+    line = OptionsLine()
+    line.set_tokens(TOKENS[:1])
+    after = QPushButton("Hide")
+    _show(qtbot, host, line, after)
+    line.set_tokens(TOKENS)  # the new tokens' buttons are made after the button under it
+    buttons = [line.button(token.id) for token in TOKENS]
+
+    for first, second in itertools.pairwise([*buttons, line.all_options, after]):
+        assert _next_tabbable(first) is second
+
+
+def _next_tabbable(widget: QWidget) -> QWidget | None:
+    """Where Tab goes from ``widget``: the next widget in the chain that takes it."""
+    following = widget.nextInFocusChain()
+
+    while following is not None and not following.focusPolicy() & Qt.FocusPolicy.TabFocus:
+        following = following.nextInFocusChain()
+
+    return following
+
+
 def test_long_token_values_are_cut_in_the_middle_and_wrap(qtbot: QtBot, host: QWidget) -> None:
     name = f"{'harbour-at-dawn-' * 8}2.png"
     line = OptionsLine()
@@ -568,6 +592,31 @@ def test_a_row_goes_back_to_its_place_stretch_and_alignment(qtbot: QtBot, host: 
     QTest.keyClicks(name, "x")
 
     assert edits == ["harbour-2.pngx"]  # its connections came back with it
+
+
+def test_a_popover_widens_for_a_wide_row_up_to_a_limit(qtbot: QtBot, host: QWidget) -> None:
+    line = OptionsLine()
+    line.set_tokens(TOKENS)
+    _show(qtbot, host, line, top=400)
+    sheet = OptionsSheet(host)
+    rows = {"narrow": QLineEdit(), "wide": QPushButton("x" * 40), "huge": QPushButton("x" * 400)}
+
+    for option_id, row in rows.items():
+        sheet.add_row(option_id, option_id, row)
+
+    popover = OptionPopover(host)
+    token = line.button("save")
+    widths = {}
+
+    for option_id, row in rows.items():
+        popover.open_for(token, "floppy-disk", "Save as", NOTE, row)
+        widths[option_id] = popover.width()
+
+    popover.open_for(token, "floppy-disk", "Save as", NOTE)
+
+    assert widths["narrow"] == popover.width() == 340  # the design's
+    assert 340 < widths["wide"] < 480
+    assert widths["huge"] == 480
 
 
 def test_a_row_needs_a_box_layout_to_go_back_to(qtbot: QtBot, host: QWidget) -> None:

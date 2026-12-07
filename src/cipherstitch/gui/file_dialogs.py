@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import QFileDialog, QWidget
+from PySide6.QtWidgets import QApplication, QFileDialog, QWidget
 
 _ORGANIZATION = "QtProject"
 _GROUP = "FileDialog"
@@ -38,13 +38,23 @@ def existing_folder(parent: QWidget, caption: str, folder: str) -> str:
 @contextmanager
 def leaving_no_trace() -> Iterator[None]:
     """Run file dialogs, then put Qt's dialog settings back as they were. A dialog object
-    records them when it is destroyed, so destroy it inside."""
+    records them when it is destroyed, so destroy it inside. Open popovers close first: an
+    option's popover holds the keyfile or save row that opens a dialog, which would show
+    under it."""
+    _close_popups()
     before = _dialog_settings()
 
     try:
         yield
     finally:
         _restore(before)
+
+
+def _close_popups() -> None:
+    popup = QApplication.activePopupWidget()
+
+    while popup is not None and popup.close():
+        popup = QApplication.activePopupWidget()
 
 
 def _store() -> QSettings:

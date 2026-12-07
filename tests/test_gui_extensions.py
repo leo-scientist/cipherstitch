@@ -27,9 +27,8 @@ from cipherstitch.params.profile import Profile
 from cipherstitch.params.settings import Settings
 
 from .conftest import EXTENSION_FIXTURES, ImageFactory, use_extensions
-from .gui_support import drag_enter, isolated_session, new_window
+from .gui_support import STRONG, drag_enter, isolated_session, new_window
 
-STRONG = "Correct-Horse-42!"
 SECRET = b"meet at noon"
 BROKEN = (
     "Extension broken couldn't load: ModuleNotFoundError: "
@@ -90,21 +89,24 @@ def _choose(combo: QComboBox, name: str) -> None:
 
 
 def test_extension_entries_show_in_research_mode_only(
-    monkeypatch: pytest.MonkeyPatch, window: MainWindow
+    monkeypatch: pytest.MonkeyPatch, window: MainWindow, tmp_path: Path
 ) -> None:
     use_extensions(monkeypatch, "mixed")
     hide, reveal = window.hide_page, window.reveal_page
+    document, text = tmp_path / "cover.fxb", tmp_path / "cover.txt"
+    document.write_bytes(os.urandom(4096))
+    text.write_text("Lanterns over the harbour. " * 40, encoding="utf-8")
 
     assert _options(hide.cipher) == ["AES-256-GCM", "ChaCha20-Poly1305", "XChaCha20-Poly1305"]
     assert _items(reveal.cipher) == [f"{c.name} · {c.tier}" for c in catalog.CIPHERS]
 
     window.research_switch.click()
-    hide.carrier_kind.set_value(CarrierKind.DOCUMENT)
+    hide.set_carrier_file(document)  # the file decides the kind, and the kind the methods
 
     assert _options(hide.method)[-1] == "Byte LSB"
     assert _options(hide.cipher)[-1] == "ChaCha20 copy"
 
-    hide.carrier_kind.set_value(CarrierKind.TEXT)
+    hide.set_carrier_file(text)
 
     assert _options(hide.method) == ["Zero-width characters", "Faulty"]
     assert _items(reveal.method)[-2:] == ["Faulty · Experimental", "Byte LSB · Experimental"]
@@ -125,12 +127,14 @@ def test_extension_entries_show_in_research_mode_only(
 
 
 def test_the_pickers_name_the_extension_an_option_comes_from(
-    monkeypatch: pytest.MonkeyPatch, window: MainWindow
+    monkeypatch: pytest.MonkeyPatch, window: MainWindow, tmp_path: Path
 ) -> None:
     use_extensions(monkeypatch, "working")
     window.research_switch.click()
     hide = window.hide_page
-    hide.carrier_kind.set_value(CarrierKind.DOCUMENT)
+    cover = tmp_path / "cover.fxb"
+    cover.write_bytes(os.urandom(4096))
+    hide.set_carrier_file(cover)
     hide.method.set_method("byte-lsb")
     hide.method.click()
     detail = hide.method.popover.detail
@@ -177,7 +181,8 @@ def test_hide_and_reveal_with_an_extension_through_the_pages(
 
     assert hide.set_carrier_file(cover)
     assert (hide.options().carrier, hide.options().method) == (CarrierKind.DOCUMENT, "byte-lsb")
-    assert hide.carrier_chip.meta.text().startswith("4.0 KiB · FXB · holds up to")
+    assert hide.carrier_chip.meta.text() == "Document · 4.0 KiB · FXB"
+    assert hide.capacity.used.text().startswith("Holds up to ")
 
     hide.set_payload_file(secret)
     hide.cipher.set_cipher(cipher)
@@ -188,7 +193,7 @@ def test_hide_and_reveal_with_an_extension_through_the_pages(
         hide.password.repeat_edit.setText(password)
 
     hide.footer.primary.click()
-    qtbot.waitUntil(lambda: hide.footer.status_text.text().startswith("Saved to"))
+    qtbot.waitUntil(lambda: hide.footer.status_text.text().startswith("Saved as"))
     window.mode.set_value("reveal")
     reveal.set_carrier_file(tmp_path / "embedded.fxb")
 
@@ -224,7 +229,8 @@ def test_standard_mode_drops_a_file_only_an_extension_takes(
     window.research_switch.click()  # the reason Standard gave goes with it
 
     assert reveal.carrier_chip.title.text() == "No file selected"
-    assert (hide.footer.status_text.text(), reveal.footer.status_text.text()) == ("", "")
+    assert hide.footer.status_text.text() == "Choose what to hide"
+    assert reveal.footer.status_text.text() == ""
 
 
 def test_a_file_gone_before_a_mode_switch_is_reported(window: MainWindow, tmp_path: Path) -> None:
@@ -370,16 +376,16 @@ def test_dialogs_and_the_drop_overlay_take_the_modes_suffixes(
     assert "*.fxb" not in dialogs[-1]
 
     window.research_switch.click()
-    hide.carrier_kind.set_value(CarrierKind.DOCUMENT)
-    hide.carrier_chip.change_requested.emit()
+    hide.carrier_drop.click()
     reveal.carrier_chip.change_requested.emit()
 
-    assert dialogs[-2:] == [
-        "Document files (*.pdf *.docx *.fxb)",
+    # Hide takes every kind the mode does: the file decides which.
+    assert dialogs[-2].startswith("Carrier files (*.png *.bmp *.tif *.tiff *.jpg *.jpeg *.webp")
+    assert dialogs[-2].endswith("*.pdf *.docx *.fxb *.txt *.md)")
+    assert dialogs[-1] == (
         "Carrier files (*.png *.bmp *.tif *.tiff *.jpg *.jpeg *.wav *.flac *.pdf *.docx *.txt "
-        "*.md *.fxb)",
-    ]
-    assert hide.carrier_chip.meta.text() == "PDF · DOCX · FXB"
+        "*.md *.fxb)"
+    )
     assert drag_enter(window, secret_file).endswith("PDF · DOCX · FXB · TXT · MD")
 
     window.mode.set_value("reveal")
@@ -484,7 +490,8 @@ def test_a_trellis_extension_gets_the_stc_parameters_and_presets(
     editor.done.click()
 
     assert hide.options().settings == Settings.of({"stc.h": 4, "stc.kept": 6})
-    assert hide.carrier_chip.meta.text().startswith("8.0 KiB · FXT · holds up to")
+    assert hide.carrier_chip.meta.text().endswith(" · 8.0 KiB · FXT")
+    assert hide.capacity.used.text().startswith("Holds up to ")
 
 
 def test_the_editor_offers_the_extensions_cost_functions(
@@ -556,7 +563,7 @@ def test_a_standard_window_never_loads_the_extensions(
     hide, reveal = window.hide_page, window.reveal_page
     secret = tmp_path / "note.txt"
     secret.write_bytes(SECRET)
-    hide.carrier_chip.change_requested.emit()
+    hide.carrier_drop.click()
     reveal.carrier_chip.change_requested.emit()
 
     assert "*.png" in dialogs[0]
@@ -566,11 +573,20 @@ def test_a_standard_window_never_loads_the_extensions(
     hide.set_payload_file(secret)
     hide.password.line_edit.setText(STRONG)
     hide.password.repeat_edit.setText(STRONG)
+    control = hide.option_control
+    window.show()
+
+    for token in control.line.tokens():  # every option's popover, then the sheet
+        control.line.button(token.id).click()
+        control.close_popover()
+
+    control.line.all_options.click()
+    control.sheet.done.click()
 
     assert hide.options().method == MethodId.LSB
 
     hide.footer.primary.click()
-    qtbot.waitUntil(lambda: hide.footer.status_text.text().startswith("Saved to"))
+    qtbot.waitUntil(lambda: hide.footer.status_text.text().startswith("Saved as"))
     window.mode.set_value("reveal")
 
     assert drag_enter(window, secret) == WRITTEN

@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 
 from cipherstitch.errors import InvalidProfileError
 from cipherstitch.gui import profiles, theme
-from cipherstitch.gui.widgets.common import icon_label, label, plain_tooltip
+from cipherstitch.gui.widgets.common import icon_label, plain_tooltip
 from cipherstitch.gui.widgets.warning_list import WarningList
 from cipherstitch.params import profile
 from cipherstitch.params.model import Group, Kind, Param, ParamType, Value, key
@@ -56,6 +56,15 @@ def format_warning(count: int) -> str:
     )
 
 
+def changes(settings: Settings, groups: Sequence[Group]) -> list[tuple[Param, Value]]:
+    """The parameters of ``groups`` (the ones hiding or revealing reads) that ``settings``
+    changes, with their values, in the groups' order, as the editor lists them."""
+    params = {key(group, param): param for group in groups for param in group.params}
+    values = settings.as_dict()
+
+    return [(param, values[name]) for name, param in params.items() if name in values]
+
+
 def _counted(count: int, noun: str) -> str:
     return f"{count} {noun}{'' if count == 1 else 's'}"
 
@@ -63,9 +72,12 @@ def _counted(count: int, noun: str) -> str:
 class _ElidedLabel(QLabel):
     """One line, cut with an ellipsis where it does not fit. ``text()`` stays whole."""
 
-    def __init__(self, role: str) -> None:
+    def __init__(self, role: str | None = None) -> None:
         super().__init__()
-        self.setProperty("role", role)
+
+        if role is not None:
+            self.setProperty("role", role)
+
         self.setTextFormat(Qt.TextFormat.PlainText)  # sized as it is drawn: a profile's name
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
 
@@ -91,6 +103,8 @@ class ParametersRow(QWidget):
     and the Format warning when hiding. Emits ``profile_loaded(Profile)`` and ``cleared()``
     for the page to apply.
 
+    ``notice_shown()`` follows a notice: why a profile can't be used, or what it left out.
+
     Revealing (``is_reveal``) needs the values the hiding used, whatever they are, so it has
     no Format warning, and refuses a profile with parameters this version doesn't know,
     which hiding leaves out. Hiding refuses one with a cost function no loaded extension
@@ -98,13 +112,15 @@ class ParametersRow(QWidget):
 
     profile_loaded = Signal(object)
     cleared = Signal()
+    notice_shown = Signal()
 
     def __init__(self, parent: QWidget | None = None, *, is_reveal: bool = False) -> None:
         super().__init__(parent)
         self._is_reveal = is_reveal
         self._loaded: tuple[Path, Profile] | None = None
-        self.title = label()
-        self.title.setTextFormat(Qt.TextFormat.PlainText)  # a profile's name: never markup
+        self.title = _ElidedLabel()  # a profile's name, cut in a narrow option's popover
+        # Asks for its whole width, which an option's popover grows to while it can
+        self.title.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
         self.meta = _ElidedLabel("muted")
         self.load = QPushButton(LOAD)
         self.load.setProperty("variant", "ghost")
@@ -159,19 +175,18 @@ class ParametersRow(QWidget):
     def show_settings(self, settings: Settings, groups: Sequence[Group]) -> None:
         """Sum up the changes among the parameters of ``groups`` (the ones hiding or revealing
         reads), in the groups' order, as the editor lists them."""
-        params = {key(group, param): param for group in groups for param in group.params}
-        values = settings.as_dict()
-        changes = [(param, values[name]) for name, param in params.items() if name in values]
+        changed = changes(settings, groups)
 
-        if changes:
-            labels = [change_label(param, value) for param, value in changes[:_SHOWN_CHANGES]]
-            more = len(changes) - _SHOWN_CHANGES
-            title = f"{len(changes)} changed from Standard"
+        if changed:
+            labels = [change_label(param, value) for param, value in changed[:_SHOWN_CHANGES]]
+            more = len(changed) - _SHOWN_CHANGES
+            title = f"{len(changed)} changed from Standard"
             meta = " · ".join(labels) + (f" · +{more}" if more > 0 else "")
         else:
+            count = sum(len(group.params) for group in groups)
             title = "Standard values"
             meta = (
-                f"{_counted(len(params), 'parameter')} in {_counted(len(groups), 'group')} "
+                f"{_counted(count, 'parameter')} in {_counted(len(groups), 'group')} "
                 "for this method"
             )
 
@@ -185,7 +200,7 @@ class ParametersRow(QWidget):
         self.meta.setText(meta)
         self.meta.setToolTip(plain_tooltip(meta))  # a profile's file name, say
         self.load.setText(LOAD if loaded is None else CLEAR)
-        is_format = [param.kind is Kind.FORMAT for param, _value in changes]
+        is_format = [param.kind is Kind.FORMAT for param, _value in changed]
         formats = 0 if self._is_reveal else sum(is_format)
         self.format_warning.set_messages([format_warning(formats)] if formats else [])
         self.format_warning.setVisible(formats > 0)
@@ -207,3 +222,6 @@ class ParametersRow(QWidget):
     def _show_notice(self, message: str | None) -> None:
         self.notice.set_messages([] if message is None else [message])
         self.notice.setVisible(message is not None)
+
+        if message is not None:
+            self.notice_shown.emit()
