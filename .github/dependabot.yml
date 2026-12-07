@@ -5,3 +5,7 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # A release is proposed once it is a week old, as uv's exclude-newer does for Python.
+    # Security updates come at once.
+    cooldown:
+      default-days: 7
