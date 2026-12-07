@@ -42,7 +42,7 @@ from cipherstitch.params import engine, registry
 from cipherstitch.params.settings import STANDARD as STANDARD_SETTINGS
 from cipherstitch.params.settings import Settings
 from cipherstitch.payload import HiddenFile
-from cipherstitch.recipients import frame, keys
+from cipherstitch.recipients import frame, kems, keys
 from cipherstitch.recipients.frame import KeyExchange
 from cipherstitch.recipients.keys import PrivateKey
 
@@ -72,7 +72,14 @@ class _Case:
 
     @property
     def key_exchange(self) -> KeyExchange | None:
-        return None if self.private_key is None else KeyExchange.CLASSICAL
+        """Research mode's default for the key: hybrid post-quantum for a PQ-ready one."""
+        if self.private_key is None:
+            return None
+
+        if self.private_key.kind is keys.Kind.POST_QUANTUM:
+            return KeyExchange.POST_QUANTUM
+
+        return KeyExchange.CLASSICAL
 
 
 def check_method(spec: MethodSpec, cover_path: Path, extension: Extension | None = None) -> None:
@@ -80,9 +87,11 @@ def check_method(spec: MethodSpec, cover_path: Path, extension: Extension | None
     encrypted with the default cipher in every order the method allows, then a plain payload
     of exactly the most the cover holds, while one byte more raises ``CapacityError``. If its
     channel reads back a recipient frame's 32-byte prefix (``read_prefix``), the same for a
-    payload hidden for a public key: one in every order and the largest. Then a reveal of
-    the untouched cover with ``spec``, and of a hidden payload with another method that can
-    read such files, must find nothing. The cover must hold about 120 bytes.
+    payload hidden for a public key: one in every order and the largest. Then again for a
+    PQ-ready key with hybrid post-quantum key exchange, when this installation has ML-KEM
+    and the cover holds that frame, about 1.4 KB more. Then a reveal of the untouched cover
+    with ``spec``, and of a hidden payload with another method that can read such files,
+    must find nothing. The cover must hold about 120 bytes.
 
     ``extension`` is the ``Extension`` that declares ``spec``, which a method with
     parameters needs: the rules apply to it as declared, and the parameters keep their
@@ -200,7 +209,11 @@ def _encrypted_cases(
     ``frame.order``. A sequential method ignores it. With a ``private_key``, hidden for its
     public key."""
     name = catalog.cipher(cipher).name
-    subject = "a payload" if private_key is None else "a payload for a public key"
+    subject = "a payload"
+
+    if private_key is not None:
+        is_classical = private_key.kind is keys.Kind.CLASSICAL
+        subject = "a payload for a public key" if is_classical else "a payload for a PQ-ready key"
 
     if not is_ordered:
         label = f"{subject} encrypted with {name}"
@@ -222,14 +235,28 @@ def _check_recipient(cover: Path, folder: Path, method: MethodKey, *, is_ordered
     if not container.holds_prefix(channel, frame.PREFIX_SIZE):
         return
 
-    key = keys.new_private_key()
     cipher = catalog.DEFAULT_CIPHER
-    cases = list(_encrypted_cases(method, cipher, is_ordered=is_ordered, private_key=key))
 
-    for case in cases:
-        _round_trip(cover, folder, case)
+    for kind in _key_kinds(channel, cipher):
+        key = keys.new_private_key(kind)
+        cases = list(_encrypted_cases(method, cipher, is_ordered=is_ordered, private_key=key))
 
-    _check_largest_payload(cover, folder, cases[0])
+        for case in cases:
+            _round_trip(cover, folder, case)
+
+        _check_largest_payload(cover, folder, cases[0])
+
+
+def _key_kinds(channel: container.Capacity, cipher: CipherKey) -> tuple[keys.Kind, ...]:
+    """Classical keys, and PQ-ready ones when ML-KEM is there and the cover holds a
+    post-quantum frame with the checks' payload: an author's small cover is no failure."""
+    exchange = KeyExchange.POST_QUANTUM
+    has_room = container.max_data_size(channel, _NAME, cipher, exchange) >= len(_DATA)
+
+    if has_room and kems.is_mlkem_available():
+        return (keys.Kind.CLASSICAL, keys.Kind.POST_QUANTUM)
+
+    return (keys.Kind.CLASSICAL,)
 
 
 def _round_trip(cover: Path, folder: Path, case: _Case, data: bytes = _DATA) -> Path:

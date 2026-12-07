@@ -1,6 +1,6 @@
 [project]
 name = "cipherstitch"
-version = "0.2.0"
+version = "0.3.0"
 description = "Hide files inside images, audio, documents and text, with optional authenticated encryption."
 readme = "README.md"
 requires-python = ">=3.12"

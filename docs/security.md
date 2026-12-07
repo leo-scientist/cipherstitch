@@ -98,13 +98,12 @@ rule out, and warns about the rest.
   JPEG, or a cover that was never lossy-compressed.
 - **Image LSB on a greyscale or palette cover.** The result is saved in full colour, and
   the changes tint grey pixels. Use a colour cover.
-- **Flat colour or digital silence** (image and audio LSB): runs of 16 or more equal
-  values, as in blown-out sky, screenshots, graphics or silent passages. A ±1 change
-  stands out where nothing else varies, so LSB changes other values instead wherever it
-  can. With a large payload or a nearly flat cover it cannot always, and the app's advice
-  says so. Use a smaller payload, a noisier cover, or
-  DCT on a JPEG, which leaves flat areas untouched. Finding these runs decodes the whole
-  carrier, once per version of the file.
+- **Flat colour or digital silence** (image and audio LSB): runs of 16 or more equal values,
+  as in blown-out sky, screenshots, graphics or silent passages. A ±1 change stands out
+  where nothing else varies, so LSB changes other values instead wherever it can. With a
+  large payload or a nearly flat cover it cannot always, and the app's advice says so. Use a
+  smaller payload, a noisier cover, or DCT on a JPEG, which leaves flat areas untouched.
+  Finding these runs decodes the whole carrier, once per version of the file.
 - **DCT on a progressive JPEG or a JPEG with restart markers.** The result is always a
   baseline JPEG without restart markers, because jpeglib can write neither. Next to other
   pictures from the same camera, app or website, it stands out. The rest of the header,
@@ -132,12 +131,13 @@ rule out, and warns about the rest.
 | Subkeys         | HKDF-SHA256, one per cipher and one for the keyed order                |
 | Salt            | 16 random bytes, fresh for every embedding                             |
 | Public keys     | X25519 (DHKEM of RFC 9180), the stored key encoded with Elligator 2    |
-| Post-quantum keys | Research mode: X-Wing (X25519 and ML-KEM-768), the ML-KEM ciphertext encoded with Kemeleon |
+| Hybrid post-quantum | Research mode, for PQ-ready keys: X-Wing (X25519 and ML-KEM-768), the ML-KEM ciphertext encoded with Kemeleon |
 | Default cipher  | AES-256-GCM                                                            |
 | Other ciphers   | ChaCha20-Poly1305, XChaCha20-Poly1305, AES-256-CBC + HMAC-SHA256, Fernet |
 
-- Every embedding draws a fresh salt, so its keys are never reused. That makes block
-  counters safe as nonces and removes the need to store them.
+- Every embedding draws a fresh salt, or for a public key a fresh X25519 key, so its keys
+  are never reused. That makes block counters safe as nonces and removes the need to store
+  them.
 - AES-256-CBC + HMAC is encrypt-then-MAC: the tag covers the block counter, the IV and the
   ciphertext, and is checked in constant time before anything is decrypted.
 - Fernet uses AES-128. The other ciphers use 256-bit keys.
@@ -166,8 +166,8 @@ for as long as they like. Use a long passphrase of uncommon words.
 
 The app's dice button in the password field and `ciphst passphrase` suggest one: six words
 drawn at random from EFF's [Long Wordlist](https://www.eff.org/dice) of 7776 words. That is
-about 77 bits, over 10²³ possible passphrases. Nothing keeps a suggested passphrase, so write
-it down or keep it in a password manager.
+about 77 bits, over 10²³ possible passphrases. Nothing keeps a suggested passphrase, so
+write it down or keep it in a password manager.
 
 The app's strength meter uses [zxcvbn](https://github.com/dwolfhub/zxcvbn-python). It
 estimates how many guesses an attacker who tries common passwords, words, names, dates
@@ -223,8 +223,8 @@ construction is in [Stored format](format.md#recipient-frames).
   quantum computer, if one is ever built, could work out the exchange from the public key
   and the stored bytes, then read the payload. A password doesn't have this weakness:
   AES-256 under a key from Argon2id stays out of its reach. For a secret that must stay
-  secret for decades, use a password, or a [post-quantum key](#post-quantum-keys) in
-  Research mode.
+  secret for decades, use a password, or a [PQ-ready key](#post-quantum-keys) with hybrid
+  post-quantum key exchange in Research mode.
 - **No proof of who sent it.** Anyone who has your public key can hide a file for you, and
   the file doesn't show who did. Treat a revealed file as coming from an unknown sender
   unless you learn otherwise.
@@ -262,7 +262,8 @@ classical one, and hide for it with hybrid post-quantum key exchange. The constr
   (draft-irtf-cfrg-kemeleon-02), which makes the ML-KEM ciphertext look like random bytes,
   are IETF drafts, not standards yet, and Kemeleon has no published test vectors.
   CipherStitch freezes its reading of both with its own vectors, so a later draft won't
-  change files already hidden. That is why post-quantum keys are in Research mode only.
+  change files already hidden. That is why PQ-ready keys and hybrid post-quantum key
+  exchange are in Research mode only.
 - **It takes room.** The encoded ML-KEM ciphertext takes 1252 bytes, so a post-quantum frame
   takes 1268 bytes more than a password's. Those bytes look random, like the rest of the
   frame. Research mode warns when they take more than a quarter of what a carrier holds,
@@ -283,10 +284,10 @@ classical one, and hide for it with hybrid post-quantum key exchange. The constr
   points outside the output directory, holds `:` or another character Windows refuses,
   names a Windows device such as `NUL.txt`, or ends with a dot or a blank (a space, or
   another Unicode space separator such as U+00A0) is refused, as is a name of blanks
-  alone. So is a name with control or format characters, such as the bidi override U+202E, which
-  turns `x`, U+202E, `gpj.exe` into a name shown as `xexe.jpg`. A name that starts with a
-  dot is refused too: `.zshenv` revealed into a home folder would be a file the shell runs
-  at startup. A macOS or Linux user can therefore not hide a file named `a:b.txt` or
+  alone. So is a name with control or format characters, such as the bidi override U+202E,
+  which turns `x`, U+202E, `gpj.exe` into a name shown as `xexe.jpg`. A name that starts
+  with a dot is refused too: `.zshenv` revealed into a home folder would be a file the shell
+  runs at startup. A macOS or Linux user can therefore not hide a file named `a:b.txt` or
   `.env` under that name, and has to rename it first. Revealing also refuses a name that
   would not stay one plain file name in the output directory.
 - **Atomic output.** Hiding writes a hidden temporary file next to the destination and

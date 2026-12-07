@@ -45,6 +45,11 @@ that is missing, the error says which one.
 jpeglib has no Linux aarch64 wheel, so the `jpeg` extra builds it from source there, which
 needs a C compiler. pikepdf's macOS arm64 wheels need macOS 15 or later.
 
+Making a PQ-ready key and hybrid post-quantum key exchange, both in Research mode, need
+ML-KEM, which the `cryptography` wheels from PyPI have. A `cryptography` built against a
+system OpenSSL older than 3.5 lacks it, and then only classical key exchange works (see
+[Post-quantum keys](user-guide.md#post-quantum-keys)).
+
 ## Updating and uninstalling
 
 From an up-to-date checkout (`git pull`), install again over the old version. `--force`

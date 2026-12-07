@@ -87,13 +87,14 @@ EXTENSION = Extension(
 
 Import everything you build on from `cipherstitch.extensions`: `Extension`, `MethodSpec`,
 `CipherSpec`, the channel bases (`SlotChannel`, `StreamChannel`, `TrellisChannel`, the
-`Channel` protocol and `PrefixReader`), `CounterNonceAead`, `Order`, `Tuning`, `CarrierKind`, `Requirement`,
-`SEQUENTIAL_SEED`, `Bits`, `Units`, `Embedded`, `Sealer`, what parameters are made of
-(`Group`, `Param`, `Option`, `ParamType`, `Kind`, `Scope`, `Encryption` and `experimental`),
-what cost functions are made of (`CostSpec`, `Domain`, `SpatialCosts`, `JpegCosts`,
-`Coefficients` and `Component`) and the errors (`CapacityError`, `UnsupportedFormatError`,
-`NotAvailableError`, `DecryptionError`). Keep helpers inside your package, or in a module
-whose name starts with `_`. The loader skips those.
+`Channel` protocol and `PrefixReader`), `CounterNonceAead`, `Order`, `Tuning`,
+`CarrierKind`, `Requirement`, `SEQUENTIAL_SEED`, `Bits`, `Units`, `Embedded`, `Sealer`,
+what parameters are made of (`Group`, `Param`, `Option`, `ParamType`, `Kind`, `Scope`,
+`Encryption` and `experimental`), what cost functions are made of (`CostSpec`, `Domain`,
+`SpatialCosts`, `JpegCosts`, `Coefficients` and `Component`) and the errors
+(`CapacityError`, `UnsupportedFormatError`, `NotAvailableError`, `DecryptionError`). Keep
+helpers inside your package, or in a module whose name starts with `_`. The loader skips
+those.
 
 - **Ids** are the names the CLI and profiles use: lower-case letters and digits, in words
   joined by hyphens, at most 32 characters. An id must be unique among the methods (or the
@@ -281,8 +282,8 @@ the module's. An import at the top of the module would fail the whole extension 
 
 `risk` is what a detector or a curious person would notice, in one sentence. `ciphst hide`
 prints it as a `warning:` line, and the app shows it under the capacity bar. Without it the
-line reads "This method comes from an
-extension. CipherStitch hasn't measured how detectable it is."
+line reads "This method comes from an extension. CipherStitch hasn't measured how
+detectable it is."
 
 ## Writing a cipher
 
@@ -518,12 +519,15 @@ whatever the costs were.
   encrypted with AES-256-GCM in every order the method allows, and a payload of exactly the
   most the cover holds, while one byte more must raise `CapacityError`. If the channel has
   `read_prefix`, it does the same for a payload hidden for a public key: one in every order
-  and the largest. Revealing the untouched cover, and the payload with another method that
-  can read such files, must find nothing. Without `extension`, the spec is checked alone,
-  which suits a method without parameters. The cover must hold about 120 bytes.
-- `check_cipher(spec)` runs the self-test and the rules, then hides and reveals with zero-width
-  characters in a generated text: in every order, at exactly the most the text holds, and
-  with a wrong password, which must find nothing.
+  and the largest. It does that again for a PQ-ready key with hybrid post-quantum key
+  exchange when the installation has ML-KEM and the cover holds that frame, about 1.4 KB
+  more, and skips it otherwise. Revealing the untouched cover, and the payload with another
+  method that can read such files, must find nothing. Without `extension`, the spec is
+  checked alone, which suits a method without parameters. The cover must hold about 120
+  bytes.
+- `check_cipher(spec)` runs the self-test and the rules, then hides and reveals with
+  zero-width characters in a generated text: in every order, at exactly the most the text
+  holds, and with a wrong password, which must find nothing.
 - `check_cost(spec, cover_path)` applies the rules, then computes the costs of the cover's
   values and checks them as the channel does. Then it hides a payload encrypted with
   AES-256-GCM with the cost function, through image LSB in a PNG, BMP or TIFF cover or

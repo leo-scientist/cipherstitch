@@ -4,7 +4,8 @@
 
 | Version | Supported |
 | ------- | --------- |
-| 0.2.x   | yes       |
+| 0.3.x   | yes       |
+| 0.2.x   | no        |
 | 0.1.x   | no        |
 
 Fixes go into the latest release. Older releases are not patched.
@@ -20,12 +21,12 @@ that shows the problem.
 
 ### In scope
 
-- Reading a payload, or learning anything about it, without the password.
+- Reading a payload, or learning anything about it, without the password or the private key.
 - Breaking file-name safety: a revealed file that lands outside the chosen folder, replaces
   an existing file, or gets a name the rules refuse.
 - Breaking the atomic write: a failed or cancelled hide that leaves the destination changed.
-- A hostile carrier, payload, profile or extension input that crashes or hangs the program,
-  or makes it allocate memory without bound.
+- A hostile carrier, payload, profile, key or extension input that crashes or hangs the
+  program, or makes it allocate memory without bound.
 - Anything else that contradicts the [security model](docs/security.md).
 
 ### Out of scope
@@ -34,7 +35,8 @@ that shows the problem.
   is exploratory and guarantees nothing (see [Limitations](README.md#limitations)).
 - Steganalysis results against Standard mode. They are measurements, not vulnerabilities,
   and welcome as an issue. [Detectability](docs/detectability.md) lists what was measured.
-- Weak passwords below the strength the modes ask for, and anything that needs the password.
+- Weak passwords and passphrases below the strength the modes ask for, and anything that
+  needs the password or the private key.
 - Vulnerabilities in a dependency. Report them to its project, and open an issue here if
   CipherStitch has to move to a fixed version.
 

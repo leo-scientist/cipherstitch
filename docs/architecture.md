@@ -19,6 +19,7 @@ flowchart TD
     container --> kdf["kdf.py<br/>Argon2id, HKDF"]
     container --> ciphers["ciphers/"]
     container --> payload["payload.py<br/>hidden file record"]
+    container --> recipients["recipients/<br/>public keys"]
     methods --> media["media/<br/>file formats"]
 ```
 
@@ -157,23 +158,23 @@ extension's channel has it.
 Three base classes implement it:
 
 - **`SlotChannel`** (`methods/slots.py`) for carriers made of fixed-width units: the
-  insertion points of zero-width text, and the colour values that sequential LSB
-  replacement overwrites (`methods/lsb_replacement.py`). A subclass only reads and writes
-  the bits of given units. The keyed order is the Feistel permutation of `methods/feistel.py`.
+  insertion points of zero-width text, and the colour values that sequential LSB replacement
+  overwrites (`methods/lsb_replacement.py`). A subclass only reads and writes the bits of
+  given units. The keyed order is the Feistel permutation of `methods/feistel.py`.
 - **`TrellisChannel`** (`methods/trellis.py`) for carriers of integer values whose two
-  lowest bits hold the data as the syndrome of syndrome-trellis codes in both bit planes,
-  or in the parities alone with Research's binary coding. Its lead holds the prefix: 16
-  bytes, or 32 as a code of twice the bits over the same units. Each
-  body stream lives in its own order and is read head first, so header reads never decode
-  a whole carrier. With two planes, the head records how the tail's bits are shared
-  between them, and writing codes the second bits first, then the parities. Binary coding
-  runs one search over the parities. A subclass gives the values, their range, what a step
-  of each one costs, and which of them the capacity counts. A step up and a step down may
-  cost different amounts. Costs may depend on the payload, so the subclass learns how many
-  message bits per unit the codes store. Writing checks that the stepped values spell the
-  data before it builds the result. Every write codes the lead and a head, so the capacity
-  is 0 when their values can't take every message: a value at an end of the range can't
-  flip its second bit, and a white band can leave a code's rows out of reach.
+  lowest bits hold the data as the syndrome of syndrome-trellis codes in both bit planes, or
+  in the parities alone with Research's binary coding. Its lead holds the prefix: 16 bytes,
+  or 32 as a code of twice the bits over the same units. Each body stream lives in its own
+  order and is read head first, so header reads never decode a whole carrier. With two
+  planes, the head records how the tail's bits are shared between them, and writing codes
+  the second bits first, then the parities. Binary coding runs one search over the parities.
+  A subclass gives the values, their range, what a step of each one costs, and which of them
+  the capacity counts. A step up and a step down may cost different amounts. Costs may
+  depend on the payload, so the subclass learns how many message bits per unit the codes
+  store. Writing checks that the stepped values spell the data before it builds the result.
+  Every write codes the lead and a head, so the capacity is 0 when their values can't take
+  every message: a value at an end of the range can't flip its second bit, and a white band
+  can leave a code's rows out of reach.
 - **`StreamChannel`** (`methods/stream.py`) for carriers that store one byte stream: a
   PDF or DOCX object, DOCX whitespace or Reed–Solomon-coded audio. A subclass only reads
   and writes the stream.
@@ -217,9 +218,9 @@ Four numpy-only modules support them:
 
 The `Embedded*` results keep what they can of the cover when they are saved. A JPEG is
 written with the cover's kind of Huffman tables, and `media/jpeg_header.py` then gives
-libjpeg's output the cover's APPn and COM segments and component ids back. A precover's
-JPEG gets component ids 1 to 3 and an RGB ICC profile, if the picture has one. An image keeps
-its `media.image.Metadata` (RGB profile, EXIF, XMP, resolution, PNG chunks, TIFF tags and
+libjpeg's output the cover's APPn and COM segments and component ids back. A precover's JPEG
+gets component ids 1 to 3 and an RGB ICC profile, if the picture has one. An image keeps its
+`media.image.Metadata` (RGB profile, EXIF, XMP, resolution, PNG chunks, TIFF tags and
 lossless TIFF compression). Pillow cannot write Exif and GPS sections into a compressed
 TIFF, so `media/tiff_directory.py` writes its directory again with them. A DOCX package
 keeps its entries' dates and compression. Whitespace padding writes only the main document
@@ -256,13 +257,12 @@ service's validation both read it.
 - `describe_carrier` and `estimate` feed the capacity meter. They are cached on the
   carrier's mtime and size, because the app estimates on every keystroke.
 - `detection_risks` and `is_conspicuous` say what makes the payload easier to detect
-  (`risks.py`), as advice that never blocks hiding. `Estimate.advised` is the most a
-  payload should take: `risks.ROOT_RATES` bits per square root of the values the
-  statistical channel counts (`element_count`), or `risks.PRECOVER_ROOT_RATE` for DCT from
-  a RAW, PNG or TIFF, and below the calibrated size the share of the capacity it has at
-  that size. Flat colour and digital silence need
-  the decoded carrier, so `risks.flat_cover` caches its finding on the file's mtime and
-  size.
+  (`risks.py`), as advice that never blocks hiding. `Estimate.advised` is the most a payload
+  should take: `risks.ROOT_RATES` bits per square root of the values the statistical channel
+  counts (`element_count`), or `risks.PRECOVER_ROOT_RATE` for DCT from a RAW, PNG or TIFF,
+  and below the calibrated size the share of the capacity it has at that size. Flat colour
+  and digital silence need the decoded carrier, so `risks.flat_cover` caches its finding on
+  the file's mtime and size.
 - `HideOptions` default to Standard mode (`standard.py`): the same functions then name
   what it turns off, `unavailable_carriers` lists the carrier types it turns off,
   `Estimate.limit` is its capacity limit, and `hide` enforces every rule. Standard mode
@@ -328,10 +328,12 @@ Every error derives from `CipherStitchError`:
 | Error                     | Raised when                                                      |
 | ------------------------- | ---------------------------------------------------------------- |
 | `CapacityError`           | the payload does not fit, exceeds the advised size in Standard mode, or cannot be embedded reliably |
-| `NoHiddenDataError`       | nothing is hidden, the password is wrong, or Research mode's method, cipher or parameters are not the ones used (deliberately the same) |
+| `NoHiddenDataError`       | nothing is hidden, the password or the private key is wrong, or Research mode's method, cipher or parameters are not the ones used (deliberately the same) |
 | `UnsupportedFormatError`  | the carrier or output format is not supported, or the file is malformed |
 | `InvalidFileNameError`    | a hidden file name is empty, too long or unsafe                  |
 | `NotAvailableError`       | the chosen options cannot run: a missing extra, a combination that cannot work (e.g. a method that cannot use the carrier's format), or an option the mode turns off |
+| `InvalidPublicKeyError`   | text or a file is not a public key, and its subclass `DamagedPublicKeyError` a key whose checksum doesn't match |
+| `UnlockError`             | a private key file didn't unlock: a wrong passphrase, or a file that isn't a private key (deliberately the same) |
 | `OperationCancelledError` | the progress callback cancelled the operation                    |
 | `DecryptionError`         | a sealed block failed authentication (internal to reveal)        |
 | `ExtensionError`          | an extension's code raised another exception or broke the contract |
@@ -341,26 +343,26 @@ Every error derives from `CipherStitchError`:
 - `gui/app.py` creates the application, and `theme.py` loads the Inter font, the
   stylesheet `resources/cipherstitch.qss`, the app icon and the Phosphor icons.
 - `MainWindow` switches between the Hide and Reveal pages and shows the drag-and-drop
-  overlay. It raises its minimum height to the form's on every layout request, so rows
-  are never squeezed. It also holds the *Research* switch and its banner (on both pages),
-  off at every launch, which calls each page's `set_research`. Each page shows numbered
-  steps, then an Options line (`pages/options_control.py` over `widgets/options.py`): a
-  token per option, a popover that borrows that option's row, and an Options sheet over the
-  window that is every row's home. The footers' statuses and the Reveal page's error block
-  come from pure functions (`pages/hide_status.py`, `pages/reveal_status.py`). The Hide page
-  offers only the mode's carriers, methods and ciphers (`service.mode_*`), and in Research
-  mode adds the Parameters row (`widgets/parameters.py`) for `registry.groups_for` the
-  chosen method. In Research mode the Reveal page asks for the method
-  (`service.reveal_methods`), the cipher and the parameters, which make its
-  `service.ResearchReveal`. With *My private key* the Reveal page's job unlocks the key file
-  on the worker as its first step (`pages/reveal_secret.KeyReveal`, through
-  `service.unlock_private_key`), then calls `service.reveal(private_key=)` with the key,
-  which the page keeps in memory for the next reveals. The header's *Keys* menu opens the
-  Keys sheet (`widgets/key_sheet.py`, with the public key's card in `widgets/key_card.py`),
-  whose controller (`pages/keys_control.py`) asks where to save and runs
-  `service.new_private_key` or `service.unlock_private_key` on the worker. Each page's
-  *Edit…* opens `widgets/parameter_editor.ParameterEditor` on the page's
-  `parameter_scope()`, a sheet over the window built from the registry alone (one
+  overlay. It grows with the form while the screen has room, and past that the page's body
+  scrolls, so the window fits a small laptop screen. It also holds the *Research* switch and
+  its banner (on both pages), off at every launch, which calls each page's `set_research`.
+  Each page shows numbered steps, then an Options line (`pages/options_control.py` over
+  `widgets/options.py`): a token per option, a popover that borrows that option's row, and
+  an Options sheet over the window that is every row's home. The footers' statuses and the
+  Reveal page's error block come from pure functions (`pages/hide_status.py`,
+  `pages/reveal_status.py`). The Hide page offers only the mode's carriers, methods and
+  ciphers (`service.mode_*`), and in Research mode adds the Parameters row to its Options
+  (`widgets/parameters.py`) for `registry.groups_for` the chosen method. In Research mode
+  the Reveal page asks for the method (`service.reveal_methods`), the cipher and the
+  parameters, which make its `service.ResearchReveal`. With *My private key* the Reveal
+  page's job unlocks the key file on the worker as its first step
+  (`pages/reveal_secret.KeyReveal`, through `service.unlock_private_key`), then calls
+  `service.reveal(private_key=)` with the key, which the page keeps in memory for the next
+  reveals. The header's *Keys* menu opens the Keys sheet (`widgets/key_sheet.py`, with the
+  public key's card in `widgets/key_card.py`), whose controller (`pages/keys_control.py`)
+  asks where to save and runs `service.new_private_key` or `service.unlock_private_key` on
+  the worker. Each page's *Edit…* opens `widgets/parameter_editor.ParameterEditor` on the
+  page's `parameter_scope()`, a sheet over the window built from the registry alone (one
   `widgets/parameter_rows.ParamRow` per parameter, controls by type). Closing it hands the
   settings to that page's `set_settings`: each page keeps its own. A value `Settings`
   refuses never gets in.
@@ -457,11 +459,11 @@ lists built-ins only.
 loaded extensions' (`groups()`, `extension_groups()`). `lookup` and `knows` look in the
 built-ins first, and only a key in a group no built-in has loads the extensions: no
 extension's group takes a built-in id, so a built-in group's key they don't have (a newer
-version's) is unknown without a load. `groups_for` loads
-them only for a method that isn't a built-in's, or to list the cost functions of LSB's
-and DCT's groups ([Cost functions](#cost-functions)). So settings, the editor, presets and
-profiles take an extension's keys like any other, and Standard mode, which reads no
-settings, never builds that part of the index.
+version's) is unknown without a load. `groups_for` loads them only for a method that isn't a
+built-in's, or to list the cost functions of LSB's and DCT's groups ([Cost
+functions](#cost-functions)). So settings, the editor, presets and profiles take an
+extension's keys like any other, and Standard mode, which reads no settings, never builds
+that part of the index.
 
 A built-in scope can reach an extension's method through a `Trait`: the STC group and
 `frame.rounds` (`coding.TRELLIS`) apply to a method with `MethodSpec.codes_with_trellis`,
@@ -502,9 +504,9 @@ route by value: a built-in's value, as a member or as text, goes to its own case
 `match`, `assert_never` included, and any other to `extension_loader.spatial_costs` or
 `jpeg_costs`, which find the loaded cost function (`NotAvailableError` if none) and call it
 through `extension_guards.GuardedCosts`. The core keeps the rest: wet flat values, the
-range, polarization, side information and the codes.
-`risks._avoids_flat` treats an extension's cost function like the built-ins other than HILL,
-so turning `limg.wet` off brings the flat-colour warning.
+range, polarization, side information and the codes. `risks._avoids_flat` treats an
+extension's cost function like the built-ins other than HILL, so turning `limg.wet` off
+brings the flat-colour warning.
 
 ### Standard mode never loads them
 
@@ -534,19 +536,18 @@ use the file, and that never happens for a built-in suffix.
 
 ### Guards
 
-`extension_guards.py` wraps every opener, channel, embedded result, cipher and cost
-function the loader builds. A `CipherStitchError`, a `MemoryError` or any `BaseException`
-passes through. Any other exception becomes `ExtensionError` ("The extension x failed:
-TypeError: …") with the original as its cause, and so does a result that breaks the
-contract: a size that isn't an `int` of 0 or more, a stored limit below the capacity, a
-read longer than asked, a `save` that leaves no file at its path, a sealed block of another
-length than `sealed_size`, an `unseal`
-that raises anything but `DecryptionError`, and costs that aren't a float32 or float64
-array of the values' shape or that hold NaN or a negative value. A cost function gets
-read-only views of the values, and its costs above the wet cost of 10¹⁰ (`lsb.WET_COST`,
-`uerd.WET`), infinity included, become that cost, as the built-in ones never pass it. The
-channel gets them as a fresh float32 array. The guards can't stop code that hangs, runs out
-of memory or crashes the interpreter.
+`extension_guards.py` wraps every opener, channel, embedded result, cipher and cost function
+the loader builds. A `CipherStitchError`, a `MemoryError` or any `BaseException` passes
+through. Any other exception becomes `ExtensionError` ("The extension x failed: TypeError:
+…") with the original as its cause, and so does a result that breaks the contract: a size
+that isn't an `int` of 0 or more, a stored limit below the capacity, a read longer than
+asked, a `save` that leaves no file at its path, a sealed block of another length than
+`sealed_size`, an `unseal` that raises anything but `DecryptionError`, and costs that aren't
+a float32 or float64 array of the values' shape or that hold NaN or a negative value. A cost
+function gets read-only views of the values, and its costs above the wet cost of 10¹⁰
+(`lsb.WET_COST`, `uerd.WET`), infinity included, become that cost, as the built-in ones
+never pass it. The channel gets them as a fresh float32 array. The guards can't stop code
+that hangs, runs out of memory or crashes the interpreter.
 
 ### Front ends and tests
 

@@ -97,7 +97,7 @@ belong to their authors.
 
 The packages below are installed separately, each under its own licence, and none is
 copied into this repository. Anyone who ships CipherStitch in a single app bundle with
-them also has to meet their terms, the LGPL's in particular. The last five rows are the
+them also has to meet their terms, the LGPL's in particular. The last eight rows are the
 packages the others pull in.
 
 | Package                | Installed with       | Licence                                                    |
@@ -119,3 +119,6 @@ packages the others pull in.
 | shiboken6              | `gui`                | LGPL-3.0 (or GPL-2.0 or GPL-3.0), with PySide6             |
 | lxml                   | `documents`          | BSD-3-Clause, with pikepdf and python-docx                 |
 | typing-extensions      | `audio`, `documents` | PSF-2.0, with soundfile and python-docx                    |
+| packaging              | `documents`, `jpeg`  | Apache-2.0 or BSD-2-Clause, with pikepdf and wheel         |
+| setuptools             | `jpeg`               | MIT, with jpeglib                                          |
+| wheel                  | `jpeg`               | MIT, with jpeglib                                          |

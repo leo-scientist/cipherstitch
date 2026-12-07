@@ -196,9 +196,9 @@ extension that failed, then goes on without it.
 ### `keyfile`
 
 Makes a new [keyfile](security.md#keyfiles) at `PATH`: 32 random bytes that only you can
-read. It never replaces a file. Hide and reveal with `--keyfile PATH`. Keep a copy apart from
-your carriers, since nothing hidden with the keyfile can be revealed without it, and keep it
-unchanged.
+read. It never replaces a file. Hide and reveal with `--keyfile PATH`. Keep a copy apart
+from your carriers, since nothing hidden with the keyfile can be revealed without it, and
+keep it unchanged.
 
 ```text
 $ ciphst keyfile /Volumes/USB/key.bin
@@ -273,8 +273,8 @@ Read the fingerprint to anyone who sends you files, in person or by phone, so th
 
 Start it with `ciphst-gui` (needs the `gui` extra). Each page asks a few numbered
 questions, and each number turns into a check once it is answered. Everything else sits on
-one [Options](#options) line under them. The footer always says what to do next, or why the
-action can't run yet.
+one Options line under them (see **Options** below). The footer always says what to do
+next, or why the action can't run yet.
 
 **Hide**
 
@@ -380,7 +380,7 @@ key pair…* in the empty private key chip on Reveal opens it too.
   that is taken is refused, and *Create…* asks again. Making the key takes a moment, and
   the sheet can't be closed meanwhile. In Research mode the sheet first asks for the
   *Kind*: *Classical*, about 75 characters, or *PQ-ready*, which adds a post-quantum part
-  and is about 2,000 characters long (see [Post-quantum keys](#post-quantum-keys)). It is
+  and is about 2000 characters long (see [Post-quantum keys](#post-quantum-keys)). It is
   *Classical* each time the sheet opens.
 
   The sheet then says where the private key was saved, with *Show in Finder*, and shows
@@ -503,7 +503,7 @@ nothing it says to check them.
 
 Opening a profile with the app (`ciphst-gui fast.csprofile`) shows Reveal in Research mode
 with the profile loaded. A profile that can't be used opens the Options sheet, where the
-Research parameters row says why.
+Parameters row says why.
 
 **Extensions.** Research mode also lists the methods and ciphers of the
 [extensions](extensions.md), after the built-in ones and tagged *Experimental*. They are in
@@ -556,8 +556,8 @@ find a payload, only less often.
     payload of the advised size could change some of its digital silence.
   - DCT accepts every JPEG it can read, because it leaves flat areas untouched. It also
     accepts a RAW, PNG or TIFF that it compresses itself, except a JPEG-compressed TIFF.
-- **No more than the advised size,** the one the app's capacity bar marks for the carrier (see
-  [Staying inconspicuous](security.md#staying-inconspicuous)).
+- **No more than the advised size,** the one the app's capacity bar marks for the carrier
+  (see [Staying inconspicuous](security.md#staying-inconspicuous)).
 - **A very strong password:** "Very strong" on the app's strength meter, which
   [estimates](security.md#choosing-a-password) at least 10¹⁰ guesses. Anyone who has the
   file can try passwords offline for years. Common passwords with a digit and a symbol
@@ -685,7 +685,7 @@ Research mode with *Kind: PQ-ready*. Its public key starts with `ciphstpq1` and 
 ciphst keygen me.cskey --public me.cspub --research --pq
 ```
 
-**Hide for a PQ-ready key** in Research mode, and hybrid post-quantum key exchange is the
+**Hide for a PQ-ready key** in Research mode, where hybrid post-quantum key exchange is the
 default. In the app, the *Key exchange* option shows it, and *Classical* can be chosen
 instead (see [Desktop app](#desktop-app)). The command says which key exchange it used:
 
@@ -790,12 +790,11 @@ Paths may be strings or `pathlib.Path` objects.
   `post_quantum=False` keeps it classical, and `post_quantum=True` asks for post-quantum,
   which Standard mode and a classical key refuse with `NotAvailableError`. `post_quantum`
   goes only with a `recipient`: without one it is refused with `Key exchange applies only to
-  a public key`.
-  With `research=True`, it encrypts when a password is given and stores a masked plain
-  frame otherwise (see [Stored format](format.md#unencrypted)). The password must still
-  be strong, as Research mode's `crypto.minpw` parameter asks by default. Pass other
-  settings to `service.hide_options` to lower it. The method is chosen as on
-  the command line.
+  a public key`. With `research=True`, it encrypts when a password is given and stores a
+  masked plain frame otherwise (see [Stored format](format.md#unencrypted)). The password
+  must still be strong, as Research mode's `crypto.minpw` parameter asks by default. Pass
+  other settings to `service.hide_options` to lower it. The method is chosen as on the
+  command line.
 - `reveal_file(carrier_path, output_dir, password=None, *, keyfile=None,
   private_key=None, passphrase=None)` saves the file in `output_dir`, made if missing, and
   returns its path. Give the keyfile used to hide, if any. A file hidden for a public key
@@ -808,9 +807,12 @@ Paths may be strings or `pathlib.Path` objects.
 
 A carrier, payload or folder that can't be read or written raises the usual `OSError`,
 such as `FileNotFoundError` or `PermissionError`. Every other error derives from
-`cipherstitch.CipherStitchError`. The package also exports
-`CapacityError`, `NoHiddenDataError`, `NotAvailableError` (an option, carrier or cover the
-mode turns off, or a missing extra), `UnsupportedFormatError` and `InvalidFileNameError`.
+`cipherstitch.CipherStitchError`. The package also exports `CapacityError`,
+`NoHiddenDataError`, `NotAvailableError` (an option, carrier or cover the mode turns off,
+or a missing extra), `UnsupportedFormatError`, `InvalidFileNameError`,
+`InvalidPublicKeyError` (text or a file that isn't a public key), its subclass
+`DamagedPublicKeyError` (a key whose checksum doesn't match) and `UnlockError` (a wrong
+passphrase, or a file that isn't a private key).
 
 For full control (method, cipher, progress, detection, mode, parameters), use
 `cipherstitch.service`, the API the CLI and the app are built on. `service.hide_options`
@@ -860,7 +862,7 @@ print(result.path, result.method, result.cipher)
 | `Standard mode needs a very strong password …`                | use a few more uncommon words, or a passphrase from `ciphst passphrase` or the dice button |
 | `Couldn't reveal anything. It may be hidden for another key …` | ask the sender which fingerprint they hid it for, or add `-e` if it may have been hidden with a password |
 | `Couldn't unlock … The passphrase is wrong, …`                | type the private key's passphrase again, and check that the file is your `.cskey` |
-| `This isn't a CipherStitch public key …`, `… isn't a CipherStitch public key` | give the text that starts `ciphst1`, or the `.cspub` file |
+| `This isn't a CipherStitch public key …`, `… isn't a CipherStitch public key`, `… is not a public key or a file` | give the text that starts `ciphst1` or `ciphstpq1`, or the `.cspub` file |
 | `… is damaged and its checksum doesn't match`                 | a character changed or went missing. Ask the recipient to send the key again, or use their `.cspub` file |
 | `Post-quantum encryption needs ML-KEM, …`                     | add `--classical` to hide for the key's classical part, or install `cryptography` from its published wheels, which have ML-KEM |
 | `Their public key is classical, so it has no post-quantum part to use` | leave out `--pq`, or ask the recipient for a PQ-ready key   |

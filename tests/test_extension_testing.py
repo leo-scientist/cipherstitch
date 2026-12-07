@@ -11,6 +11,7 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 import pytest
+from cryptography.hazmat.backends.openssl.backend import backend
 from PIL import Image
 
 from cipherstitch import container, extension_loader, extension_testing, service
@@ -110,6 +111,59 @@ def test_a_channel_that_holds_a_wide_prefix_gets_a_recipient_round_trip(
     orders = len(container.UnitOrder) if order is Order.KEYED_IF_ENCRYPTED else 1
 
     assert len([key for key in keys if key is not None]) == orders + 1
+
+
+def _key_kinds_revealed(monkeypatch: pytest.MonkeyPatch) -> list[service.KeyKind]:
+    """The kind of every private key the checks reveal with, from now on."""
+    kinds: list[service.KeyKind] = []
+    reveal = service.reveal
+
+    def spy(*args: object, **kwargs: object) -> service.RevealResult:
+        key = kwargs.get("private_key")
+
+        if isinstance(key, service.PrivateKey):
+            kinds.append(key.kind)
+
+        return reveal(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(service, "reveal", spy)
+
+    return kinds
+
+
+@pytest.mark.parametrize("order", list(Order))
+def test_a_cover_with_room_gets_a_post_quantum_round_trip(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, order: Order
+) -> None:
+    """A PQ-ready key too, with hybrid post-quantum key exchange: in every order, and once
+    more at its largest payload. One bit a byte, so 16 KiB hold the frame's 1.3 KB."""
+    roomy = tmp_path / "roomy.fxb"
+    roomy.write_bytes(os.urandom(16384))
+    kinds = _key_kinds_revealed(monkeypatch)
+    extension_testing.check_method(_spec(ByteChannel, order), roomy)
+    orders = len(container.UnitOrder) if order is Order.KEYED_IF_ENCRYPTED else 1
+
+    assert kinds.count(service.KeyKind.CLASSICAL) == orders + 1
+    assert kinds.count(service.KeyKind.POST_QUANTUM) == orders + 1
+
+
+def test_the_post_quantum_round_trip_needs_room_and_ml_kem(
+    monkeypatch: pytest.MonkeyPatch, cover: Path, tmp_path: Path
+) -> None:
+    """A cover too small for the post-quantum frame, or no ML-KEM, is no failure: only the
+    classical key's round trips run."""
+    kinds = _key_kinds_revealed(monkeypatch)
+    extension_testing.check_method(_spec(ByteChannel), cover)
+
+    assert kinds == [service.KeyKind.CLASSICAL] * 2
+
+    kinds.clear()
+    roomy = tmp_path / "roomy.fxb"
+    roomy.write_bytes(os.urandom(16384))
+    monkeypatch.setattr(backend, "mlkem_supported", lambda: False)
+    extension_testing.check_method(_spec(ByteChannel), roomy)
+
+    assert kinds == [service.KeyKind.CLASSICAL] * 2
 
 
 def test_a_recipient_frame_that_doesnt_come_back_is_caught(cover: Path) -> None:

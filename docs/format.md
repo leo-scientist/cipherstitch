@@ -95,12 +95,12 @@ The header, before sealing, is 7 bytes:
 | method id     | 1    | see [Ids](#ids)                        |
 | record length | 4    | length of the record before sealing    |
 
-Nothing here is readable without the password, and the keyfile if one was used. The salt
-is random, and the sealed blocks look like random bytes. The header names the cipher and
-the method, so revealing needs nothing more. One Research setting is the exception: with `frame.order` public
-or sequential, image LSB, DCT and audio LSB store the body's length in the clear (see
-[Trellis channels](#trellis-channels)), which gives away the payload's exact size, though
-not its content.
+Nothing here is readable without the password, and the keyfile if one was used. The salt is
+random, and the sealed blocks look like random bytes. The header names the cipher and the
+method, so revealing needs nothing more. One Research setting is the exception: with
+`frame.order` public or sequential, image LSB, DCT and audio LSB store the body's length in
+the clear (see [Trellis channels](#trellis-channels)), which gives away the payload's exact
+size, though not its content.
 
 ### Recipient frames
 
@@ -254,10 +254,10 @@ share these ranges:
 | AES-256-CBC + HMAC-SHA256 | `aes-256-cbc-hmac`   | 4  |
 | Fernet                    | `fernet`             | 5  |
 
-A file hidden with an extension's method or cipher stores its wire ids, so revealing it needs
-that extension, loaded with the same ids. Without it the reveal finds nothing, as with any
-other file. A method or cipher moved from an extension into CipherStitch keeps its wire id,
-so its files stay readable.
+A file hidden with an extension's method or cipher stores its wire ids, so revealing it
+needs that extension, loaded with the same ids. Without it the reveal finds nothing, as with
+any other file. A method or cipher moved from an extension into CipherStitch keeps its wire
+id, so its files stay readable.
 
 ## Keys
 
@@ -365,8 +365,8 @@ characters before decoding it. Then they check the Bech32m checksum, the prefix,
 the version, that the kind matches the prefix, and the key. The hash catches what Bech32m
 misses in a long text: two equal changes 1023 characters apart. It comes before the version,
 so damage never reads as a newer version. An X25519 key must be in canonical form (below
-2²⁵⁵ − 19), on the curve rather than its twist, and in the prime-order subgroup. A key plus a
-point of small order would give the same X25519 secrets but other bytes, which the frame
+2²⁵⁵ − 19), on the curve rather than its twist, and in the prime-order subgroup. A key plus
+a point of small order would give the same X25519 secrets but other bytes, which the frame
 binds, so nobody could reveal a file hidden for it. A post-quantum key's two X25519 keys
 follow that rule, and its ML-KEM key must pass FIPS 203's encapsulation key check (every
 coefficient below q = 3329). A `.cspub` file holds the text and a line break, in UTF-8.
@@ -387,10 +387,10 @@ file       = salt(16) ‖ AES-256-GCM(file key, nonce = 12 zero bytes,
 ```
 
 Argon2id always runs at the profile of [Keys](#keys), since the file records none. The nonce
-can be fixed because every file draws a fresh salt, so each file key seals one block. A wrong
-passphrase and a file that isn't a private key give the same error. Files are written with
-mode 0600, and never over an existing file. Both kinds of key have the same file, with their
-kind byte.
+can be fixed because every file draws a fresh salt, so each file key seals one block. A
+wrong passphrase and a file that isn't a private key give the same error. Files are written
+with mode 0600, and never over an existing file. Both kinds of key have the same file, with
+their kind byte.
 
 ## Ciphers
 

@@ -226,7 +226,8 @@ one source.
   between 60 and 90, at **76**, above round 2's 58.
 - **What that means.** About 11% of a 512 × 512 PNG's capacity and 1.6% of a 12-megapixel
   PNG's for image LSB, 7% of a median quality 75 JPEG's of that size for DCT, and 17% of a
-  median 512 × 512 precover's. Audio LSB borrows image LSB's rate, which nothing here measures.
+  median 512 × 512 precover's. Audio LSB borrows image LSB's rate, which nothing here
+  measures.
 - **Below the size the rates were measured on** (a 512 × 512 PNG, the median quality 75
   JPEG of that size, and the median precover's 87,863 non-zero AC coefficients) the advice
   keeps the share of the capacity it has at that size, since round 2's scaling check found
@@ -537,11 +538,10 @@ run, and DCT on quality 95 JPEGs was left out (see [Compute](#compute)).
 
 The protocol was written to
 [`results/protocol.md`](../benchmarks/detectability/results/protocol.md) before any rich
-model ran on CipherStitch's output. Each later change is in its change log with the
-reason. Three tier 1 rules were fixed after their first run because they raised false
-alarms, two of them on covers. Two
-validation gate items were changed after their numbers were seen, by the owner's decision,
-as described below.
+model ran on CipherStitch's output. Each later change is in its change log with the reason.
+Three tier 1 rules were fixed after their first run because they raised false alarms, two
+of them on covers. Two validation gate items were changed after their numbers were seen, by
+the owner's decision, as described below.
 
 ### Validation gate
 
@@ -778,6 +778,13 @@ Suspected weaknesses of the round 1 writers, and what came of them.
   90 they compress to.
 - **Only the image methods.** Audio, document and text methods were not measured. Audio
   LSB's advice borrows image LSB's rate.
+- **Only passwords.** Every payload was hidden with a password. A file hidden for a public
+  key stores 32 bytes in the lead instead of the 16-byte salt, coded over the same values,
+  so the lead's changes double. In a check on 8 photos that was about 5% more changes in all
+  at DCT's advised size on a 512 × 512 JPEG, 16% on a 256 × 256 one and under 1% for image
+  LSB, with the same payload. Standard mode counts those 16 bytes against the advised size,
+  so the payload it allows for a public key is 16 bytes smaller. It was not measured against
+  detectors.
 - **Image LSB's fourth rate** was added after the first three were seen, since none of them
   reached 0.45. It was measured as they were, and the rule that turns rates into advice
   stayed the same.

@@ -6,13 +6,14 @@
 [![CodeQL](https://img.shields.io/github/actions/workflow/status/leo-scientist/cipherstitch/codeql.yml?branch=main&label=CodeQL)](https://github.com/leo-scientist/cipherstitch/actions/workflows/codeql.yml)
 [![License](https://img.shields.io/github/license/leo-scientist/cipherstitch?label=License)](LICENSE)
 
-Hide any file inside an image, a recording, a document or a plain-text file, optionally
-encrypted with a password. CipherStitch comes as a command-line tool, a desktop app and a Python package.
+Hide any file inside an image, a recording, a document or a plain-text file, encrypted
+with a password or for one person's public key. CipherStitch comes as a command-line tool,
+a desktop app and a Python package.
 
 CipherStitch is an educational project for research and teaching. Read
 [Purpose and disclaimer](#purpose-and-disclaimer) before you use it.
 
-<img src="assets/screenshots/hide.png" width="49%" alt="Hide: a PDF in a PNG with AES-256-GCM">
+<img src="assets/screenshots/hide.png" width="49%" alt="Hide: a PDF in a PNG, for anyone with the password">
 <img src="assets/screenshots/reveal.png" width="49%" alt="Reveal: the PDF extracted and verified">
 
 ## What it does
@@ -22,6 +23,9 @@ CipherStitch is an educational project for research and teaching. Read
 - **Encrypts it:** a key derived with Argon2id, then AES-256-GCM, ChaCha20-Poly1305 or
   XChaCha20-Poly1305. The app and `ciphst passphrase` suggest a passphrase, and an optional
   keyfile can join the password.
+- **Or hides it for one person:** their public key encrypts it and only their private key
+  reveals it, so no password changes hands. Research mode adds PQ-ready keys, which join
+  X25519 and ML-KEM-768 against a future quantum computer.
 - **Leaves no readable marker:** no magic bytes and no readable header, and "wrong
   password" looks exactly like "nothing hidden".
 - **Is hard to detect:** the changes go where the picture or the sound is busy, spread over
@@ -42,13 +46,14 @@ strong password. Research mode (`--research`, or the app's switch) opens every m
 cipher and parameter for study. Its output may be easier to detect, so it is not for real
 secrets.
 
-|            | Standard mode                       | Research mode                                                 |
-| ---------- | ----------------------------------- | ------------------------------------------------------------- |
-| Methods    | LSB and DCT for images, audio LSB   | also phase coding, echo hiding, methods for PDF, DOCX and plain text, and sequential LSB replacement |
-| Encryption | always, with a recommended cipher   | any cipher, or none                                           |
-| Payload    | up to the advised size              | up to the capacity                                            |
-| Parameters | the tested defaults                 | editable, kept in `.csprofile` profiles                       |
-| Extensions | never loaded                        | your own methods, ciphers and cost functions                  |
+|             | Standard mode                       | Research mode                                                 |
+| ----------- | ----------------------------------- | ------------------------------------------------------------- |
+| Methods     | LSB and DCT for images, audio LSB   | also phase coding, echo hiding, methods for PDF, DOCX and plain text, and sequential LSB replacement |
+| Encryption  | always, with a recommended cipher   | any cipher, or none                                           |
+| Public keys | classical key exchange              | also hybrid post-quantum, for PQ-ready keys                   |
+| Payload     | up to the advised size              | up to the capacity                                            |
+| Parameters  | the tested defaults                 | editable, kept in `.csprofile` profiles                       |
+| Extensions  | never loaded                        | your own methods, ciphers and cost functions                  |
 
 More in the [user guide](docs/user-guide.md#standard-and-research-mode).
 
@@ -72,7 +77,15 @@ To receive files without sharing a password, make a key pair and give out the pu
 ciphst keygen me.cskey --public me.cspub                 # you: a key pair, asks for a passphrase
 ciphst hide cover.png report.pdf -o out.png -r me.cspub  # a sender: for your public key
 ciphst reveal out.png -d ./out -k me.cskey               # you: reveal with your private key
+ciphst pubkey me.cskey                                   # prints your public key again
 ```
+
+The app does the same: *Keys* makes a key pair, and *Who can open it* hides for one
+person's public key. `keygen --pq --research` makes a PQ-ready key for post-quantum key
+exchange.
+
+<img src="assets/screenshots/hide-public-key.png" width="49%" alt="Hide for one person: their public key and its fingerprint">
+<img src="assets/screenshots/keys.png" width="49%" alt="Keys: a new key pair and its fingerprint">
 
 More in the [user guide](docs/user-guide.md): every command and option, keyfiles, public
 keys, the desktop app, Research mode and the Python API.
@@ -118,8 +131,9 @@ means it is never wrong. The tools measured are OpenStego 0.8.6, steghide 0.5.1 
 | DCT, JPEG at quality 75, 20%          | **0.394**    | 0.341     | 0.009 (steghide)           |
 
 Each payload is the bytes the first version hid at that share of its capacity, about 6% and
-25% of image LSB's present one. The detector does find large payloads, so keep to the size the app advises. Every number
-here is for Standard mode's methods at their defaults.
+25% of image LSB's present one. The detector does find large payloads, so keep to the size
+the app advises. Every number here is for Standard mode's methods at their defaults, with a
+password.
 
 More in [Detectability](docs/detectability.md): the full study, the tools that found
 nothing, hiding while compressing to JPEG, and how the advised size was chosen.
@@ -159,8 +173,8 @@ independently.
 
 - **No warranty.** CipherStitch is provided "as is", without warranty of any kind, under
   the [MIT License](LICENSE). Hidden data can be detected or lost, and a forgotten
-  password cannot be recovered. Don't rely on it where detection or a lost file would put
-  you or anyone else at risk.
+  password or a lost private key cannot be recovered. Don't rely on it where detection or
+  a lost file would put you or anyone else at risk.
 - **No liability.** The author is not responsible for how CipherStitch is used, and
   accepts no liability for any damage, loss of data or legal consequences of its use.
 - **Lawful use.** You alone are responsible for using it lawfully. Laws on encryption and

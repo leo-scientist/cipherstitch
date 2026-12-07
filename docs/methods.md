@@ -25,11 +25,11 @@ an Experimental baseline that any detector should find.
 ² PDF carriers need the `documents` extra.
 ³ Camera RAW carriers also need the `raw` extra.
 
-The capacity is the raw room in the carrier. The payload also carries its file name, a
-small frame and 16 random bytes (a nonce, or the salt when it is encrypted), plus the
-cipher overhead when it is encrypted. A file hidden for a public key carries 32 bytes in
-place of the salt (its key exchange, which looks random), so it takes 16 bytes more. Research
-mode's hybrid post-quantum key exchange adds an encoded ML-KEM ciphertext of 1252 bytes, which
+The capacity is the raw room in the carrier. The payload also carries its file name, a small
+frame and 16 random bytes (a nonce, or the salt when it is encrypted), plus the cipher
+overhead when it is encrypted. A file hidden for a public key carries 32 bytes in place of
+the salt (its key exchange, which looks random), so it takes 16 bytes more. Research mode's
+hybrid post-quantum key exchange adds an encoded ML-KEM ciphertext of 1252 bytes, which
 looks random too, to that. The app's capacity meter and `ciphst hide` account for all of it.
 
 ## Keyed and public order
@@ -91,10 +91,10 @@ writer may change any set of values that gives the right syndrome:
 - On 512 × 512 photos this changes about 0.18 values per hidden bit at 5% of the capacity
   and 0.2 at 20%, against 0.5 for plain LSB matching. The total cost of the changes is 10%
   lower at 5% and 18% lower at 20% than with the parities alone.
-- **Binary coding in Research mode.** `stc.code` binary codes all of a region's bits in
-  the parities alone. Either step flips a parity, so each value takes its cheaper step that
-  stays in range, either way at random when both cost the same. It takes more changes per hidden bit, and the writer tries once, since
-  there is no share between bit planes to move.
+- **Binary coding in Research mode.** `stc.code` binary codes all of a region's bits in the
+  parities alone. Either step flips a parity, so each value takes its cheaper step that
+  stays in range, either way at random when both cost the same. It takes more changes per
+  hidden bit, and the writer tries once, since there is no share between bit planes to move.
 - A change in flat colour or digital silence stands out, because nothing else varies
   there. A value in a run of 16 or more equal values (along a row of one colour, or along
   one channel of a recording) is *flat*. The code changes a flat value only where a block
@@ -425,10 +425,9 @@ no-break space for 1, at most 64 per paragraph (8 bytes). Random bits follow the
 up to a random length of at most the capacity, so the amount of whitespace does not show
 the payload's size. The bits are spread evenly over the paragraphs. Spaces and no-break
 spaces a paragraph already ended with are removed first, so the visible text does not
-change.
-Only the main document is written anew, by python-docx, with the cover's XML
-declaration. Every other entry stays the cover's, byte for byte and in the same order,
-and every entry keeps the cover's date and compression. Needs the `documents` extra
+change. Only the main document is written anew, by python-docx, with the cover's XML
+declaration. Every other entry stays the cover's, byte for byte and in the same order, and
+every entry keeps the cover's date and compression. Needs the `documents` extra
 (python-docx).
 
 In Research mode `ws.sym` space-tab (Experimental) writes a 1 as a tab instead of a
