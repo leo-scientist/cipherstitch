@@ -6,6 +6,7 @@ from pathlib import Path
 
 from PySide6 import QtGui
 from PySide6.QtCore import QSize, QStandardPaths, Qt
+from PySide6.QtGui import QPainter, QPaintEvent
 from PySide6.QtWidgets import (
     QComboBox,
     QGridLayout,
@@ -13,6 +14,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLayout,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -132,6 +134,35 @@ def plain_tooltip(text: str) -> str:
     """``text`` for ``setToolTip``, shown as written: a tooltip that looks like markup (a file
     named ``<b>cover``, say) is otherwise rendered as rich text."""
     return QtGui.Qt.convertFromPlainText(text) if QtGui.Qt.mightBeRichText(text) else text
+
+
+class ElidedLabel(QLabel):
+    """One line, cut with an ellipsis where it does not fit. ``text()`` stays whole."""
+
+    def __init__(self, role: str | None = None) -> None:
+        super().__init__()
+
+        if role is not None:
+            self.setProperty("role", role)
+
+        self.setTextFormat(Qt.TextFormat.PlainText)  # sized as drawn: a file's or profile's name
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 (Qt override)
+        return QSize(0, super().minimumSizeHint().height())
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt override)
+        rect = self.contentsRect()
+        text = self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, rect.width())
+        self.style().drawItemText(
+            QPainter(self),
+            rect,
+            self.alignment().value,
+            self.palette(),
+            self.isEnabled(),
+            text,
+            self.foregroundRole(),
+        )
 
 
 def tier_tag(tier: Tier) -> QLabel:

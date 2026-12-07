@@ -142,17 +142,23 @@ class HideCarrier:
         self._show_again(path)
 
     def estimate(
-        self, path: Path, name: str, size: int, options: service.HideOptions
+        self,
+        path: Path,
+        name: str,
+        size: int,
+        options: service.HideOptions,
+        key_exchange: service.KeyExchange | None = None,
     ) -> service.Estimate:
         """The service's estimate, or the error of a method that cannot use this version of
-        the carrier, raised again without running the failing work again."""
+        the carrier, raised again without running the failing work again. ``key_exchange``
+        counts a recipient frame before the key is in."""
         reason = self.unusable_reason(path, options.method)
 
         if reason is not None:
             raise UnsupportedFormatError(reason)
 
         try:
-            return service.estimate(path, name, size, options)
+            return service.estimate(path, name, size, options, key_exchange=key_exchange)
         except UnsupportedFormatError as exc:
             self._remember_unusable(version(path), options.method, exc)
 

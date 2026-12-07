@@ -1,6 +1,6 @@
-"""Hide page: three steps (what to hide, the carrier, who can open it), the Options line for
-the method, encryption, keyfile, Research parameters and destination, and a footer that says
-what is next."""
+"""Hide page: three steps (what to hide, the carrier, who can open it: a password or their
+public key), the Options line for the method, encryption, keyfile or key exchange, Research
+parameters and destination, and a footer that says what is next."""
 
 from collections.abc import Sequence
 from dataclasses import replace
@@ -19,7 +19,6 @@ from PySide6.QtWidgets import (
 from cipherstitch import catalog, ciphers, service, standard
 from cipherstitch.catalog import CarrierKind, CipherId
 from cipherstitch.errors import CipherStitchError
-from cipherstitch.gui import theme
 from cipherstitch.gui.file_dialogs import open_file_name
 from cipherstitch.gui.pages import hide_options
 from cipherstitch.gui.pages.base import (
@@ -31,8 +30,14 @@ from cipherstitch.gui.pages.base import (
     unreadable_file,
 )
 from cipherstitch.gui.pages.hide_carrier import HideCarrier
-from cipherstitch.gui.pages.hide_options import HideChoices, hide_notes, hide_tokens
+from cipherstitch.gui.pages.hide_options import (
+    HideChoices,
+    hide_notes,
+    hide_tokens,
+    key_exchange_note,
+)
 from cipherstitch.gui.pages.hide_output import HideOutput
+from cipherstitch.gui.pages.hide_secret import HideSecret
 from cipherstitch.gui.pages.hide_status import (
     HideState,
     Status,
@@ -47,21 +52,14 @@ from cipherstitch.gui.pages.hide_status import (
 from cipherstitch.gui.pages.options_control import OptionsControl
 from cipherstitch.gui.widgets.capacity import CapacityMeter
 from cipherstitch.gui.widgets.cipher_picker import CipherField
-from cipherstitch.gui.widgets.common import (
-    CARRIER_ICONS,
-    column,
-    icon_button,
-    icon_label,
-    label,
-    row,
-)
+from cipherstitch.gui.widgets.common import CARRIER_ICONS, column, icon_button
 from cipherstitch.gui.widgets.drop_card import DropCard
 from cipherstitch.gui.widgets.file_chip import FileChip
 from cipherstitch.gui.widgets.keyfile import KeyfileField
 from cipherstitch.gui.widgets.method_picker import MethodField
 from cipherstitch.gui.widgets.parameter_editor import ParameterScope
 from cipherstitch.gui.widgets.parameters import ParametersRow, changes
-from cipherstitch.gui.widgets.password import PasswordField
+from cipherstitch.gui.widgets.recipient import PUBLIC_KEY_SUFFIX
 from cipherstitch.gui.widgets.steps import StepHeader
 from cipherstitch.gui.widgets.warning_list import WarningList
 from cipherstitch.params import registry
@@ -75,7 +73,6 @@ from cipherstitch.sizes import format_size
 TEXT_PAYLOAD_NAME = "message.txt"
 TYPE_MESSAGE = "Type a message instead"
 CHOOSE_FILE = "Choose a file instead"
-NO_ENCRYPTION = "Anyone who finds it. Encryption is off in Options."
 _TEXT_MIN_HEIGHT = 90
 
 Changes = list[tuple[Param, Value]]
@@ -161,18 +158,14 @@ class HidePage(OperationPage):
         )
 
     def _secret_step(self) -> QWidget:
-        self.secret_step = StepHeader(3, "Who can open it")
-        self.password = PasswordField()
-        self.no_encryption_warning = row(
-            icon_label("warning-circle", theme.ACCENT_300, 15), label(NO_ENCRYPTION, "warning")
-        )
+        self._secret = HideSecret()
+        self.secret_step = self._secret.step
+        self.lock = self._secret.lock
+        self.password = self._secret.password
+        self.recipient = self._secret.recipient
+        self.no_encryption_warning = self._secret.no_encryption_warning
 
-        return column(
-            self.secret_step,
-            self.password,
-            self.no_encryption_warning,
-            spacing=STEP_BODY_SPACING,
-        )
+        return self._secret.widget
 
     def _options_line(self) -> QWidget:
         """The option rows, at home in the Options sheet, and the line of their tokens."""
@@ -197,6 +190,7 @@ class HidePage(OperationPage):
             hide_options.METHOD: self.method,
             hide_options.CIPHER: self.cipher,
             hide_options.KEYFILE: self.keyfile,
+            hide_options.KEY_EXCHANGE: self._secret.key_exchange,
             hide_options.PARAMETERS: self.parameters,
             hide_options.SAVE: save_row,
         }
@@ -216,6 +210,8 @@ class HidePage(OperationPage):
         self.cipher.cipher_changed.connect(self._refresh)
         self.password.line_edit.textChanged.connect(self._refresh)
         self.password.repeat_edit.textChanged.connect(self._refresh)
+        self.lock.changed.connect(self._on_lock)
+        self.recipient.changed.connect(self._refresh)
         self.keyfile.changed.connect(self._refresh)
         # A file refused in a popover's row: the popover shows the reason in place
         self.keyfile.problem_shown.connect(
@@ -259,6 +255,16 @@ class HidePage(OperationPage):
     def set_payload_file(self, path: Path) -> None:
         self.payload_path = path
         self._set_text_mode(False)
+
+    def takes_public_key(self, path: Path) -> bool:
+        """Whether a file dropped on the window can be their public key: a .cspub file while
+        hiding for one."""
+        is_key_file = path.suffix.lower() == PUBLIC_KEY_SUFFIX
+
+        return is_key_file and self._secret.uses_key(is_encrypted=self.options().is_encrypted)
+
+    def set_public_key_file(self, path: Path) -> None:
+        self.recipient.set_file(path)
 
     def carrier_icon(self) -> str:
         return CARRIER_ICONS[self._kind]
@@ -319,8 +325,12 @@ class HidePage(OperationPage):
         return self._carrier.path
 
     def options(self) -> service.HideOptions:
+        """A password and a keyfile, or their public key: never both. The other side's input
+        stays in its field, unused."""
         is_encrypted = self.cipher.cipher().id != CipherId.NONE
-        password = self.password.text() if is_encrypted else None
+        uses_key = self._secret.uses_key(is_encrypted=is_encrypted)
+        uses_password = is_encrypted and not uses_key
+        password = self.password.text() if uses_password else None
 
         return service.HideOptions(
             carrier=self._kind,
@@ -329,7 +339,8 @@ class HidePage(OperationPage):
             password=password or None,
             is_research=self._is_research,
             settings=self._settings,
-            keyfile=self.keyfile.path() if is_encrypted else None,
+            keyfile=self.keyfile.path() if uses_password else None,
+            recipient=self.recipient.key() if uses_key else None,
         )
 
     def _payload(self) -> tuple[str, int] | None:
@@ -401,6 +412,10 @@ class HidePage(OperationPage):
     def _on_method(self) -> None:
         self._set_carrier(self.carrier_path)  # capacity depends on the method
 
+    def _on_lock(self) -> None:
+        self._refresh()  # shows the chosen side first: a hidden field takes no focus
+        self._secret.focus_chosen()
+
     def _on_output_format(self, index: int) -> None:
         self._destination.on_format(index)
         self._refresh()  # the Save as token names the file
@@ -456,6 +471,7 @@ class HidePage(OperationPage):
             self._carrier.show_compressing(self.carrier_path)
 
         self._show_tokens(options, changed)
+        recipient = options.recipient
         self._show_state(
             HideState(
                 has_payload=payload is not None,
@@ -467,6 +483,8 @@ class HidePage(OperationPage):
                 has_password=bool(options.password),
                 is_confirmed=self.password.is_confirmed(),
                 is_strong_enough=self.password.is_strong_enough(),
+                uses_key=self._secret.uses_key(is_encrypted=options.is_encrypted),
+                recipient=None if recipient is None else service.short_fingerprint(recipient),
             )
         )
 
@@ -479,9 +497,8 @@ class HidePage(OperationPage):
         self.payload_step.set_done(state.has_payload)
         self.carrier_step.set_done(state.carrier is not None)
         # No check without encryption: anyone who finds the payload can open it.
-        self.secret_step.set_done(state.is_encrypted and is_secret_ready(state))
-        self.password.setVisible(state.is_encrypted)
-        self.no_encryption_warning.setVisible(not state.is_encrypted)
+        is_done = state.is_encrypted and is_secret_ready(state)
+        self._secret.show(is_encrypted=state.is_encrypted, is_done=is_done)
         self._show_status(hide_status(state))
         self.footer.primary.setEnabled(is_ready(state))
 
@@ -506,7 +523,8 @@ class HidePage(OperationPage):
         self.carrier_card.setVisible(self.carrier_path is not None)
 
     def _show_unavailable_options(self, options: service.HideOptions) -> None:
-        """Grey out the offered methods and ciphers that cannot run with the rest."""
+        """Grey out the offered methods and ciphers that cannot run with the rest: No
+        encryption too, while hiding for a public key."""
         is_research = options.is_research
         self.method.set_unavailable(
             service.unavailable_methods(
@@ -516,7 +534,12 @@ class HidePage(OperationPage):
                 settings=options.settings,
             )
         )
-        self.cipher.set_unavailable(service.unavailable_ciphers(is_research=is_research))
+        self.cipher.set_unavailable(
+            *self._secret.refused_ciphers(
+                service.unavailable_ciphers(is_research=is_research),
+                is_encrypted=options.is_encrypted,
+            )
+        )
 
     def _show_parameters(self, options: service.HideOptions) -> Changes:
         """Research mode's Parameters row, for the parameters hiding with ``options`` reads;
@@ -540,7 +563,10 @@ class HidePage(OperationPage):
             changed=len(changed),
             is_format_changed=any(param.kind is Kind.FORMAT for param, _value in changed),
             output=self._destination.path,
+            uses_key=self._secret.uses_key(is_encrypted=options.is_encrypted),
         )
+        has_key = options.recipient is not None
+        self._secret.key_exchange_note.setText(key_exchange_note(has_key=has_key))
         self.option_control.show_tokens(hide_tokens(choices), hide_notes(choices))
 
     def _options_subtitle(self) -> str:
@@ -554,12 +580,17 @@ class HidePage(OperationPage):
         return ParameterScope(options.method, options.cipher, groups, options.settings)
 
     def _parameter_groups(self, options: service.HideOptions) -> tuple[Group, ...]:
-        """The parameter groups hiding with ``options`` reads, for this carrier."""
+        """The parameter groups hiding with ``options`` reads, for this carrier: for a public
+        key, none of the password's key derivation."""
         path = self.carrier_path
         is_precover = path is not None and service.compresses_carrier(path, options.method)
         cover = None if path is None else Cover.PRECOVER if is_precover else Cover.JPEG
+        is_encrypted = options.is_encrypted
+        uses_key = self._secret.uses_key(is_encrypted=is_encrypted)
 
-        return registry.groups_for(options.method, is_encrypted=options.is_encrypted, cover=cover)
+        return registry.groups_for(
+            options.method, is_encrypted=is_encrypted, cover=cover, has_password=not uses_key
+        )
 
     def _show_capacity(
         self,
@@ -578,8 +609,13 @@ class HidePage(OperationPage):
 
             return None
 
+        # With the key card chosen the recipient frame counts before the key is in, so the
+        # payload doesn't turn too big when it arrives.
+        uses_key = self._secret.uses_key(is_encrypted=options.is_encrypted)
+        exchange = service.KeyExchange.CLASSICAL if uses_key else None
+
         try:
-            estimate = self._carrier.estimate(self.carrier_path, name, size, options)
+            estimate = self._carrier.estimate(self.carrier_path, name, size, options, exchange)
         except (CipherStitchError, OSError):
             self.capacity.show_estimate(size, None)
 

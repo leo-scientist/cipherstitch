@@ -705,7 +705,7 @@ def test_a_carrier_is_compressed_in_the_background(
 
         return service.CarrierDetails("192 × 128 · CR2", 2547)
 
-    def estimate(*_args: object) -> service.Estimate:
+    def estimate(*_args: object, **_kwargs: object) -> service.Estimate:
         return service.Estimate(required=60, available=2547)
 
     monkeypatch.setattr(service, "describe_carrier", describe)
@@ -839,7 +839,7 @@ def test_a_precover_written_again_is_compressed_again(
 
         return service.CarrierDetails(f"{path.stat().st_size} bytes", 2547)
 
-    def estimate(*_args: object) -> service.Estimate:
+    def estimate(*_args: object, **_kwargs: object) -> service.Estimate:
         return service.Estimate(required=60, available=2547)
 
     monkeypatch.setattr(service, "describe_carrier", describe)
@@ -895,7 +895,7 @@ def test_compressions_run_one_at_a_time_and_only_the_latest_request_waits(
         return service.CarrierDetails("192 × 128 · PNG", 2547)
 
     monkeypatch.setattr(service, "describe_carrier", describe)
-    monkeypatch.setattr(service, "estimate", lambda *_args: service.Estimate(60, 2547))
+    monkeypatch.setattr(service, "estimate", lambda *_args, **_kwargs: service.Estimate(60, 2547))
     hide.method.set_method(MethodId.DCT)
     hide.set_carrier_file(carrier)
     hide.set_settings(Settings.of({"pre.q": 80}))
@@ -957,7 +957,7 @@ def test_a_method_that_cannot_use_the_carrier_says_why_once(
 
         return service.CarrierDetails("96 × 72 · PNG", 2547)
 
-    def estimate(*args: object) -> service.Estimate:
+    def estimate(*args: object, **_kwargs: object) -> service.Estimate:
         options = args[-1]
         assert isinstance(options, service.HideOptions)
         estimated.append(options.method)
@@ -1610,9 +1610,9 @@ def test_icon_only_buttons_say_what_they_do(window: MainWindow) -> None:
     buttons = [b for b in window.findChildren(QPushButton) if b.property("variant") == "icon"]
     suggest = window.hide_page.password.suggest_action
 
-    # Both folders, the Hide keyfile's new and clear, the Reveal's clear, the payload's remove
-    # and both pages' option popovers' close.
-    assert len(buttons) == 8
+    # Both folders, the Hide keyfile's new and clear, the Reveal's clear, the payload's remove,
+    # the public key's clear and both pages' option popovers' close.
+    assert len(buttons) == 9
     assert all(b.toolTip() and b.accessibleName() == b.toolTip() for b in buttons)
     assert suggest.text() == suggest.toolTip() == "Suggest a passphrase"
 

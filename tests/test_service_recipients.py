@@ -360,6 +360,25 @@ def test_a_recipient_frame_takes_16_bytes_more(
     assert key_estimate.available == password_estimate.available
 
 
+def test_an_estimate_counts_a_key_exchange_before_the_key_is_chosen(
+    make_image: ImageFactory,
+) -> None:
+    """A front end with the key card chosen and no key yet counts the recipient frame; every
+    other estimate stays as it was."""
+    cover = make_image()
+    size = len(FILE.data)
+    password = service.estimate(cover, FILE.name, size, WITH_PASSWORD)
+    for_key = service.estimate(cover, FILE.name, size, FOR_KEY)
+    no_key_yet = replace(WITH_PASSWORD, password=None)
+    counted = service.estimate(
+        cover, FILE.name, size, no_key_yet, key_exchange=KeyExchange.CLASSICAL
+    )
+
+    assert counted == for_key
+    assert service.estimate(cover, FILE.name, size, no_key_yet) == password
+    assert service.estimate(cover, FILE.name, size, FOR_KEY, key_exchange=None) == for_key
+
+
 def test_standard_limit_counts_the_recipient_frame(
     make_image: ImageFactory, tmp_path: Path
 ) -> None:

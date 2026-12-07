@@ -13,7 +13,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QLineEdit, QVBoxLayout, QWidget
 from pytestqt.qtbot import QtBot
 
-from cipherstitch import keyfiles, payload
+from cipherstitch import keyfiles, payload, service
 from cipherstitch.catalog import MethodId
 from cipherstitch.errors import NoHiddenDataError
 from cipherstitch.gui.main_window import MainWindow
@@ -24,6 +24,7 @@ from cipherstitch.gui.widgets.drop_card import DropCard
 from cipherstitch.gui.widgets.options import OptionPopover, OptionsLine, OptionsSheet, Token
 from cipherstitch.gui.widgets.result_card import ResultCard
 from cipherstitch.gui.widgets.steps import StepHeader
+from cipherstitch.recipients import keys
 
 from .conftest import ImageFactory
 from .gui_support import isolated_session, new_window
@@ -193,6 +194,28 @@ def test_tooltips_show_reasons_and_profile_names_as_written(
 
     assert row.meta.text() == f"{profile.name} · CONSTRAINT_HEIGHT 4"
     assert row.meta.toolTip() == plain_tooltip(row.meta.text())
+    assert _rich_labels(window) == []
+
+
+def test_public_key_file_names_and_problems_show_as_written(
+    window: MainWindow, tmp_path: Path
+) -> None:
+    """The recipient chip's source and a refused .cspub's reason name the file."""
+    hide = window.hide_page
+    hide.lock.button("key").click()
+    key = keys.new_private_key().public_key()
+    path = tmp_path / f"{MARKUP}anna.cspub"
+    service.save_public_key(path, key)
+    hide.set_public_key_file(path)
+
+    assert hide.recipient.chip.source.text() == f"· {path.name}"
+    assert _rich_labels(window) == []
+
+    note = tmp_path / f"{MARKUP}note.cspub"
+    note.write_text("Hi Kit", encoding="utf-8")
+    hide.set_public_key_file(note)
+
+    assert hide.recipient.problem.messages() == (f"{note.name} isn't a CipherStitch public key.",)
     assert _rich_labels(window) == []
 
 

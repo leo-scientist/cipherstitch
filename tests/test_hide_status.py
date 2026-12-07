@@ -6,6 +6,7 @@ import pytest
 
 from cipherstitch.catalog import CarrierKind
 from cipherstitch.gui.pages.hide_status import (
+    ADD_THEIR_KEY,
     CHOOSE_CARRIER,
     CHOOSE_PAYLOAD,
     CHOOSE_STRONGER,
@@ -29,6 +30,7 @@ READY_STATE = HideState(
     is_confirmed=True,
     is_strong_enough=True,
 )
+FOR_A_KEY = HideState(has_payload=True, carrier="harbour.png", uses_key=True)
 COMPRESSING = "Compressing harbour.png to JPEG to measure its capacity…"
 
 
@@ -79,6 +81,13 @@ COMPRESSING = "Compressing harbour.png to JPEG to measure its capacity…"
             HideState(has_payload=True, saved="harbour-2.png", is_over=True),
             Status(StatusKind.DONE, "Saved as harbour-2.png"),
         ),
+        (FOR_A_KEY, Status(StatusKind.NEXT, ADD_THEIR_KEY)),
+        (
+            replace(FOR_A_KEY, has_password=True),  # a password typed on the other side
+            Status(StatusKind.NEXT, ADD_THEIR_KEY),
+        ),
+        (replace(FOR_A_KEY, recipient="4F2A 9C1B…"), Status(StatusKind.READY, READY)),
+        (replace(FOR_A_KEY, is_over=True), Status(StatusKind.WARNING, TOO_BIG)),
     ],
     ids=[
         "no-payload",
@@ -94,6 +103,10 @@ COMPRESSING = "Compressing harbour.png to JPEG to measure its capacity…"
         "payload-gone",
         "compressing-first",
         "done",
+        "no-key",
+        "no-key-a-password-elsewhere",
+        "key-ready",
+        "key-over",
     ],
 )
 def test_the_status_names_the_next_thing_to_do(state: HideState, status: Status) -> None:
@@ -111,6 +124,16 @@ def test_a_weak_password_asks_for_a_stronger_one_before_the_repeat() -> None:
     )
 
     assert hide_status(state) == Status(StatusKind.NEXT, CHOOSE_STRONGER)
+
+
+def test_a_hide_for_a_public_key_says_whom_it_was_for() -> None:
+    state = replace(FOR_A_KEY, recipient="4F2A 9C1B…", saved="harbour-2.png")
+
+    assert hide_status(state) == Status(StatusKind.DONE, "Hidden for 4F2A 9C1B… · harbour-2.png")
+    assert hide_status(replace(state, is_encrypted=False, uses_key=False)).text == (
+        "Saved as harbour-2.png"
+    )
+    assert is_ready(state)  # hiding again is one click
 
 
 def test_hide_can_run_only_when_ready() -> None:

@@ -14,6 +14,7 @@ from cipherstitch.extensions import Domain
 from cipherstitch.methods import Order
 from cipherstitch.params.groups import GROUP_IDS
 from cipherstitch.params.groups import GROUPS as BUILTIN_GROUPS
+from cipherstitch.params.groups.security import CRYPTO
 from cipherstitch.params.model import Cover, Group, Param, Scope, Trait, experimental, key
 
 COST_KEYS: Mapping[Domain, str] = {Domain.SPATIAL: "limg.cost", Domain.JPEG: "dct.cost"}
@@ -116,12 +117,18 @@ def extension_keys(method: MethodKey) -> tuple[str, ...]:
 
 
 def groups_for(
-    method: MethodKey, *, is_encrypted: bool, cover: Cover | None = None
+    method: MethodKey,
+    *,
+    is_encrypted: bool,
+    cover: Cover | None = None,
+    has_password: bool = True,
 ) -> tuple[Group, ...]:
     """The groups that hiding with ``method`` reads, each with only the parameters it reads.
-    ``cover`` is DCT's kind of cover; ``None`` (no cover chosen yet) shows both kinds. An
-    extension's method also gets the built-in groups its traits share, and a cost function
-    parameter the loaded extensions' cost functions (this loads them)."""
+    ``cover`` is DCT's kind of cover; ``None`` (no cover chosen yet) shows both kinds.
+    Without a password (``has_password`` False: a public or private key), no key is derived
+    from one, so the ``crypto`` group is left out. An extension's method also gets the
+    built-in groups its traits share, and a cost function parameter the loaded extensions'
+    cost functions (this loads them)."""
     is_builtin = catalog.is_builtin_method(method)
     traits = frozenset() if is_builtin else _traits(method)
 
@@ -131,7 +138,7 @@ def groups_for(
     shown = []
 
     for group in BUILTIN_GROUPS if is_builtin else groups():
-        if not applies(group.scope):
+        if not applies(group.scope) or (group.id == CRYPTO.id and not has_password):
             continue
 
         params = tuple(

@@ -319,13 +319,18 @@ class MainWindow(QMainWindow):
             control.sheet.setGeometry(self._root.rect())
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802 (Qt override)
-        if _dropped_file(event) is None or self._is_busy():
+        path = _dropped_file(event)
+
+        if path is None or self._is_busy():
             return
 
         event.acceptProposedAction()
         self.drop_overlay.set_carrier_icon(self.hide_page.carrier_icon())
         self.drop_overlay.set_carrier_formats(format_names(self._carrier_suffixes()))
         self.drop_overlay.set_payload_encrypted(self.hide_page.options().is_encrypted)
+        # Their key's zone only on Hide, whose form it fills: Reveal shows no recipient.
+        takes_key = self.mode.value() == _HIDE and self.hide_page.takes_public_key(path)
+        self.drop_overlay.set_public_key_shown(takes_key)
         self.drop_overlay.setGeometry(self._root.rect())
         self.drop_overlay.raise_()
         self.drop_overlay.show()
@@ -357,6 +362,8 @@ class MainWindow(QMainWindow):
         if zone == DropZone.PAYLOAD:
             self.mode.set_value(_HIDE)
             self.hide_page.set_payload_file(path)
+        elif zone == DropZone.PUBLIC_KEY:
+            self.hide_page.set_public_key_file(path)
         elif self.mode.value() == _REVEAL:
             self.reveal_page.set_carrier_file(path)
         else:

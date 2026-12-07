@@ -1,11 +1,13 @@
 """What the GUI test modules share. Import it only after ``pytest.importorskip("PySide6")``."""
 
 import wave
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QMimeData, QPoint, QRect, QSettings, Qt, QUrl
-from PySide6.QtGui import QDragEnterEvent, QScreen
+from PySide6.QtGui import QClipboard, QDragEnterEvent, QGuiApplication, QScreen
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
@@ -14,6 +16,7 @@ from cipherstitch.gui.main_window import MainWindow
 from cipherstitch.gui.widgets.drop_overlay import DropZone
 
 STRONG = "Correct-Horse-42!"  # very strong, as Standard mode needs
+CLIPBOARD_SENTINEL = "left on the clipboard by the test"
 
 
 def isolated_session(monkeypatch: pytest.MonkeyPatch, directory: Path) -> None:
@@ -71,6 +74,25 @@ def wav(path: Path) -> Path:
         recording.writeframes(bytes(range(256)) * 250)
 
     return path
+
+
+@contextmanager
+def clipboard_kept(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The steps inside never write the clipboard. A sentinel put there first must survive,
+    which catches the copies Qt makes itself (``QLineEdit.copy``, ``cut``), and the Python
+    setters must never be called. The offscreen platform's clipboard is the process's own,
+    never the user's."""
+    clipboard = QGuiApplication.clipboard()
+    clipboard.setText(CLIPBOARD_SENTINEL)
+    written: list[str] = []
+
+    for setter in ("setText", "setMimeData", "setImage", "setPixmap"):
+        monkeypatch.setattr(QClipboard, setter, lambda *_args, name=setter: written.append(name))
+
+    yield
+
+    assert written == []
+    assert clipboard.text() == CLIPBOARD_SENTINEL
 
 
 def screen_height(monkeypatch: pytest.MonkeyPatch, height: int) -> None:

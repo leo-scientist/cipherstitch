@@ -17,6 +17,11 @@ yet go under *Unreleased*.
   a public key. `hide_file` takes `recipient=`, and `reveal_file` takes `private_key=` and
   `passphrase=`. The key exchange is X25519, stored with Elligator 2 so that it looks like
   random bytes, in Standard and Research mode. Files hidden with a password read as before.
+- The app hides for a public key too: *Who can open it* offers *Anyone with the password* or
+  *One person, by their public key*. Paste their key or open their `.cspub` file, or drop
+  it on the window, and a chip shows its fingerprint to check with them. The Options show
+  *Classical key exchange* in place of the keyfile, and the footer says whom the file was
+  hidden for.
 
 ### Changed
 

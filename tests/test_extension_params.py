@@ -89,6 +89,17 @@ def test_a_method_that_codes_with_the_trellis_reads_the_stc_group() -> None:
 
 
 @pytest.mark.usefixtures("tuned")
+def test_a_key_leaves_out_only_the_password_groups_of_an_extensions_method() -> None:
+    """Its own groups and the ones its traits share stay; only crypto goes."""
+    for method in ("bit-plane", "trellis-bytes"):
+        with_password = _ids(method, is_encrypted=True)
+        shown = registry.groups_for(method, is_encrypted=True, has_password=False)
+        with_key = {group.id: [param.id for param in group.params] for group in shown}
+
+        assert with_key == {name: ids for name, ids in with_password.items() if name != "crypto"}
+
+
+@pytest.mark.usefixtures("tuned")
 def test_an_unknown_method_gets_the_groups_every_method_reads() -> None:
     assert _ids("no-such-method", is_encrypted=False) == {"frame": ["mask"]}
     assert registry.extension_keys("no-such-method") == ()

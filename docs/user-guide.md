@@ -269,12 +269,24 @@ action can't run yet.
    PNG*. A camera RAW, or a PNG or TIFF for *DCT coefficients*, is first compressed to JPEG
    to measure its capacity. On a large picture that takes a few seconds in the background.
    The footer says so meanwhile, and **Hide** waits for it.
-3. **Who can open it:** type the password twice, side by side. The dice button in the first
-   field suggests a passphrase of six random words and shows it. Write it down or keep it in
-   a password manager, because it can't be recovered. The label under both fields says
-   whether they match, what the mode needs, then the strength and the key derivation. The
-   strength is a rough guide. With *No encryption* (Research mode only) the step says that
-   anyone who finds the payload can open it.
+3. **Who can open it:** two cards, *Anyone with the password* and *One person, by their
+   public key*. Each keeps what you typed or chose while the other shows, until the window
+   closes.
+   - With the password, type it twice, side by side. The dice button in the first field
+     suggests a passphrase of six random words and shows it. Write it down or keep it in a
+     password manager, because it can't be recovered. The label under both fields says
+     whether they match, what the mode needs, then the strength and the key derivation. The
+     strength is a rough guide.
+   - For one person, paste their public key, which starts with `ciphst1`, or click *Open
+     .cspub…* for their key file. Spaces and line breaks a chat added don't matter. A valid
+     key turns into a chip at once, with its fingerprint and where it came from, and the
+     field is emptied. Text that isn't a key stays in the field with the reason under it,
+     and a key with a typo or a missing part says that its checksum doesn't match. Check the
+     fingerprint with them, in person or by phone, before the first file (see [Public
+     keys](#public-keys)). The button on the chip clears the key. No password is needed, and
+     only their private key reveals the file.
+   - With *No encryption* (Research mode only) the cards give way to a line that says anyone
+     who finds the payload can open it.
 
 Under the carrier, the capacity bar shows how much room the payload takes, overhead
 included. In Standard mode it reads like *24.6 KiB of 31.5 KiB safe size*: the safe size is
@@ -287,11 +299,13 @@ the advised size can't be hidden, and the line says how much fits. The other lin
 advice, and hiding still works (see [Staying inconspicuous](security.md#staying-inconspicuous)).
 
 The footer says what is missing, in this order: *Choose what to hide*, *Choose a file to
-hide it in*, *Too big for this carrier*, *Choose a stronger password*, *Enter the password
-twice*. It names the reason instead when the options can't work, for example a missing
-extra or a method that can't use the carrier. Then it says *Ready* and **Hide** runs. Once
-done, it says *Saved as* and the file's name, with a button that shows it in Finder (or
-opens its folder on other systems).
+hide it in*, *Too big for this carrier*, then *Choose a stronger password* and *Enter the
+password twice*, or *Add their public key*. It names the reason instead when the options
+can't work, for example a missing extra or a method that can't use the carrier. Then it
+says *Ready* and **Hide** runs. Once done, it says *Saved as* and the file's name, or for a
+public key *Hidden for* and the start of its fingerprint, as in *Hidden for 4F2A 9C1B… ·
+harbour-2.png*, with a button that shows the file in Finder (or opens its folder on other
+systems).
 
 **Reveal**
 
@@ -333,10 +347,13 @@ On Hide:
   shown can't use the chosen file, the first one that can takes its place, so a camera RAW
   gets *DCT coefficients*. Before a carrier is chosen it shows the method for photos.
 - **Encryption:** the cipher. The Recommended ones are equally safe, and Reveal finds the
-  cipher by itself.
-- **Keyfile**, while encrypting: optional. Click the chip to choose a file, or make a new one
-  with the plus button. Revealing then needs the same file (see
+  cipher by itself. For a public key, *No encryption* is greyed out, since a public key
+  always encrypts.
+- **Keyfile**, while encrypting with a password: optional. Click the chip to choose a file,
+  or make a new one with the plus button. Revealing then needs the same file (see
   [Keyfiles](security.md#keyfiles)).
+- **Key exchange**, in place of the keyfile for a public key: *Classical key exchange*, the
+  X25519 exchange every public key has.
 - **Research parameters**, in Research mode only (see below).
 - **Save as:** by default the cover's own name in your Pictures, Music or Documents folder,
   with `-2`, `-3` and so on when that name is taken. CipherStitch never replaces a file. The
@@ -354,7 +371,8 @@ default). Research mode replaces the first with **Method**, **Encryption** and *
 parameters** (see below).
 
 **Drag and drop.** Drop a file on the window and choose a zone: *Use as carrier* or *Hide
-this file*. On Reveal the file goes to *File to reveal*.
+this file*. While Hide is for one person, a `.cspub` file gets a third zone, *Use as their
+key*. On Reveal the file goes to *File to reveal*.
 
 **Research mode.** The app starts in [Standard mode](#standard-and-research-mode): Method
 and Encryption list only what it offers, the capacity bar's limit is the advised size, and
@@ -529,8 +547,9 @@ for. Before the first file, compare the two with the sender, in person or by pho
 Whoever swaps the public key on its way to the sender can read every file hidden for it,
 and a matching fingerprint shows that the key is really yours.
 
-**Hide for someone** with `-r` and their public key, as text or as their `.cspub` file. No
-password is asked for:
+**Hide for someone** in the app with *One person, by their public key* under *Who can open
+it* (see [Desktop app](#desktop-app)), or with `-r` and their public key, as text or as
+their `.cspub` file. No password is asked for:
 
 ```bash
 ciphst hide cover.png report.pdf -o cover-3.png -r anna.cspub

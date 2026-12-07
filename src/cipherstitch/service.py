@@ -157,9 +157,16 @@ def describe_carrier(
 
 
 def estimate(
-    carrier_path: Path, payload_name: str, payload_size: int, options: HideOptions
+    carrier_path: Path,
+    payload_name: str,
+    payload_size: int,
+    options: HideOptions,
+    *,
+    key_exchange: KeyExchange | None = None,
 ) -> Estimate:
-    """Carrier space the payload needs after encryption and framing, and the space available."""
+    """Carrier space the payload needs after encryption and framing, and the space available.
+    ``key_exchange`` counts a recipient frame while ``options`` has no recipient yet (a front
+    end's public key still to come); a recipient's own exchange comes first."""
     _check_carrier_file(carrier_path)
 
     if not options.is_research:
@@ -177,8 +184,10 @@ def estimate(
     is_precover = precover.is_precover(carrier_path)
     advised = risks.advised_size(options.method, space.elements, total, is_precover=is_precover)
 
+    exchange = key_exchange if options.key_exchange is None else options.key_exchange
+
     return Estimate(
-        required=_required(space, payload_name, payload_size, options),
+        required=_required(space, payload_name, payload_size, options, exchange),
         available=total,
         limit=None if options.is_research else advised,
         advised=advised,
@@ -634,10 +643,13 @@ def _refuse_unknown_ids(options: HideOptions) -> None:
         raise NotAvailableError(reason)
 
 
-def _required(space: Capacity, name: str, size: int, options: HideOptions) -> int:
-    """The carrier space a ``size``-byte file named ``name`` takes with ``options``, framing
-    and sealing included: more than the capacity when even the framing does not fit."""
-    return container.framing_size(space, name, options.cipher, options.key_exchange) + size
+def _required(
+    space: Capacity, name: str, size: int, options: HideOptions, key_exchange: KeyExchange | None
+) -> int:
+    """The carrier space a ``size``-byte file named ``name`` takes with ``options`` and
+    ``key_exchange``, framing and sealing included: more than the capacity when even the
+    framing does not fit."""
+    return container.framing_size(space, name, options.cipher, key_exchange) + size
 
 
 def _check_password(options: HideOptions) -> None:
@@ -662,7 +674,7 @@ def _check_advised_limit(
         channel.capacity(0),
         is_precover=precover.is_precover(carrier_path),
     )
-    required = _required(channel, hidden.name, len(hidden.data), options)
+    required = _required(channel, hidden.name, len(hidden.data), options, options.key_exchange)
     excess = 0 if allowed is None else required - allowed
 
     if excess > 0:

@@ -142,9 +142,13 @@ class PickerField[T: Option](QPushButton):
     def current(self) -> T:
         return self._current
 
-    def set_unavailable[K: str](self, reasons: Mapping[K, str]) -> None:
-        """Grey out the options whose ids are in ``reasons``; hovering one shows its reason."""
-        self.popover.set_unavailable(reasons)
+    def set_unavailable[K: str](
+        self, reasons: Mapping[K, str], captions: Mapping[K, str] | None = None
+    ) -> None:
+        """Grey out the options whose ids are in ``reasons``; hovering one shows its reason.
+        ``captions`` replace some options' summary lines, as *Not with a public key* does No
+        encryption's."""
+        self.popover.set_unavailable(reasons, captions)
 
     def _show(self, option: T) -> None:
         self._current = option
@@ -161,10 +165,12 @@ class PickerField[T: Option](QPushButton):
 class _OptionRow(QWidget):
     def __init__(self, option: Option) -> None:
         super().__init__()
+        self._summary = option.summary
+        self._caption = plain_label(option.summary, "caption")
         text = QVBoxLayout()
         text.setSpacing(0)
         text.addWidget(plain_label(option.name, "itemName"))
-        text.addWidget(plain_label(option.summary, "caption"))
+        text.addWidget(self._caption)
         row = QHBoxLayout(self)
         row.setContentsMargins(2, 1, 2, 1)
         row.setSpacing(10)
@@ -173,8 +179,10 @@ class _OptionRow(QWidget):
         self._opacity = QGraphicsOpacityEffect(self, opacity=1.0)
         self.setGraphicsEffect(self._opacity)
 
-    def show_reason(self, reason: str | None) -> None:
-        """Dim the row while ``reason`` says why its option is unavailable."""
+    def show_reason(self, reason: str | None, caption: str | None = None) -> None:
+        """Dim the row while ``reason`` says why its option is unavailable; ``caption`` in
+        place of its summary."""
+        self._caption.setText(self._summary if caption is None else caption)
         self._opacity.setOpacity(1.0 if reason is None else _UNAVAILABLE_OPACITY)
         self.setToolTip(plain_tooltip(reason or ""))  # a file or extension name, say
 
@@ -200,6 +208,7 @@ class PickerPopover[T: Option](QFrame):
         self._options: tuple[T, ...] = ()
         self._rows: tuple[_OptionRow, ...] = ()
         self._reasons: dict[str, str] = {}
+        self._captions: dict[str, str] = {}
         self._selected: T | None = None
 
         self.list = QListWidget()
@@ -241,8 +250,11 @@ class PickerPopover[T: Option](QFrame):
         self.list.setFixedHeight(_ROW_HEIGHT * len(self._options))
         self._show_availability()
 
-    def set_unavailable[K: str](self, reasons: Mapping[K, str]) -> None:
+    def set_unavailable[K: str](
+        self, reasons: Mapping[K, str], captions: Mapping[K, str] | None = None
+    ) -> None:
         self._reasons = {str(option_id): reason for option_id, reason in reasons.items()}
+        self._captions = {str(option_id): text for option_id, text in (captions or {}).items()}
         self._show_availability()
 
     def open_for(self, selected: T, field: QRect) -> None:
@@ -304,7 +316,7 @@ class PickerPopover[T: Option](QFrame):
             flags = item.flags() | Qt.ItemFlag.ItemIsEnabled
             item.setFlags(flags if reason is None else flags & ~Qt.ItemFlag.ItemIsEnabled)
             item.setToolTip(plain_tooltip(reason or ""))  # the row's padding, outside its widget
-            row.show_reason(reason)
+            row.show_reason(reason, self._captions.get(option.id))
 
     def _show_selected(self) -> None:
         if self._selected is not None:

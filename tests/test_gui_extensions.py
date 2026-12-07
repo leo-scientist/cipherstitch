@@ -25,6 +25,7 @@ from cipherstitch.gui.widgets.toggle import ToggleSwitch
 from cipherstitch.params import profile
 from cipherstitch.params.profile import Profile
 from cipherstitch.params.settings import Settings
+from cipherstitch.recipients import keys
 
 from .conftest import EXTENSION_FIXTURES, ImageFactory, use_extensions
 from .gui_support import STRONG, drag_enter, isolated_session, new_window
@@ -252,7 +253,7 @@ def test_compressing_a_carrier_describes_it_in_the_pages_mode(
     """In Research mode an extension's method may take the RAW itself."""
     modes: list[object] = []
     monkeypatch.setattr(service, "describe_carrier", lambda *_a, **kw: modes.append(kw))
-    monkeypatch.setattr(service, "estimate", lambda *_args: None)
+    monkeypatch.setattr(service, "estimate", lambda *_args, **_kwargs: None)
     raw = tmp_path / "photo.dng"
     raw.write_bytes(b"raw")
     window.research_switch.click()
@@ -601,4 +602,23 @@ def test_a_standard_window_never_loads_the_extensions(
     qtbot.waitUntil(lambda: reveal.result_card.isVisibleTo(reveal))
 
     assert (tmp_path / "out" / secret.name).read_bytes() == SECRET
+
+    # For a public key: the choice, a .cspub dragged in, the Key exchange popover, a hide.
+    private_key = keys.new_private_key()
+    public_key = tmp_path / "anna.cspub"
+    service.save_public_key(public_key, private_key.public_key())
+    window.mode.set_value("hide")
+    hide.lock.button("key").click()
+    drag_enter(window, public_key)
+    hide.set_public_key_file(public_key)
+    hide.option_control.line.button("kex").click()
+    hide.option_control.close_popover()
+    hide.footer.primary.click()
+    qtbot.waitUntil(lambda: hide.footer.status_text.text().startswith("Hidden for"))
+
+    output = hide._last_output
+    assert output is not None
+    revealed = service.reveal(output, tmp_path / "key-out", private_key=private_key)
+
+    assert revealed.path.read_bytes() == SECRET
     assert not window.extension_failures.isVisibleTo(window)

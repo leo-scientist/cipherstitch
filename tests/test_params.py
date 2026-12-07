@@ -209,6 +209,21 @@ def test_groups_follow_the_method_and_the_encryption() -> None:
     assert "rounds" in _ids(registry.groups_for(MethodId.ZERO_WIDTH, is_encrypted=True))["frame"]
 
 
+def test_a_key_instead_of_a_password_reads_no_key_derivation() -> None:
+    """A public or private key derives no key from a password: no crypto group, the rest as
+    with a password (the keyed order too)."""
+    for method in (MethodId.LSB, MethodId.ZERO_WIDTH, MethodId.PHASE_CODING):
+        with_password = _ids(registry.groups_for(method, is_encrypted=True))
+        with_key = _ids(registry.groups_for(method, is_encrypted=True, has_password=False))
+
+        assert "crypto" in with_password
+        assert with_key == {name: ids for name, ids in with_password.items() if name != "crypto"}
+
+    plain = registry.groups_for(MethodId.LSB, is_encrypted=False, has_password=False)
+
+    assert plain == registry.groups_for(MethodId.LSB, is_encrypted=False)
+
+
 @pytest.mark.parametrize(
     ("cover", "shown"),
     [

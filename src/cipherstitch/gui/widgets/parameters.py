@@ -4,12 +4,10 @@ a profile, and on Hide a warning when a Format one does, since nothing in the fi
 from collections.abc import Sequence
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QPainter, QPaintEvent
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
-    QLabel,
     QPushButton,
     QSizePolicy,
     QVBoxLayout,
@@ -18,7 +16,7 @@ from PySide6.QtWidgets import (
 
 from cipherstitch.errors import InvalidProfileError
 from cipherstitch.gui import profiles, theme
-from cipherstitch.gui.widgets.common import icon_label, plain_tooltip
+from cipherstitch.gui.widgets.common import ElidedLabel, icon_label, plain_tooltip
 from cipherstitch.gui.widgets.warning_list import WarningList
 from cipherstitch.params import profile
 from cipherstitch.params.model import Group, Kind, Param, ParamType, Value, key
@@ -69,35 +67,6 @@ def _counted(count: int, noun: str) -> str:
     return f"{count} {noun}{'' if count == 1 else 's'}"
 
 
-class _ElidedLabel(QLabel):
-    """One line, cut with an ellipsis where it does not fit. ``text()`` stays whole."""
-
-    def __init__(self, role: str | None = None) -> None:
-        super().__init__()
-
-        if role is not None:
-            self.setProperty("role", role)
-
-        self.setTextFormat(Qt.TextFormat.PlainText)  # sized as it is drawn: a profile's name
-        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-
-    def minimumSizeHint(self) -> QSize:  # noqa: N802 (Qt override)
-        return QSize(0, super().minimumSizeHint().height())
-
-    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt override)
-        rect = self.contentsRect()
-        text = self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, rect.width())
-        self.style().drawItemText(
-            QPainter(self),
-            rect,
-            self.alignment().value,
-            self.palette(),
-            self.isEnabled(),
-            text,
-            self.foregroundRole(),
-        )
-
-
 class ParametersRow(QWidget):
     """A chip that sums up the settings, with "Load profile…" (then "Clear") and "Edit…",
     and the Format warning when hiding. Emits ``profile_loaded(Profile)`` and ``cleared()``
@@ -118,10 +87,10 @@ class ParametersRow(QWidget):
         super().__init__(parent)
         self._is_reveal = is_reveal
         self._loaded: tuple[Path, Profile] | None = None
-        self.title = _ElidedLabel()  # a profile's name, cut in a narrow option's popover
+        self.title = ElidedLabel()  # a profile's name, cut in a narrow option's popover
         # Asks for its whole width, which an option's popover grows to while it can
         self.title.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
-        self.meta = _ElidedLabel("muted")
+        self.meta = ElidedLabel("muted")
         self.load = QPushButton(LOAD)
         self.load.setProperty("variant", "ghost")
         self.load.clicked.connect(self._on_load)
